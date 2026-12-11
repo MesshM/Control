@@ -16,7 +16,8 @@ Sin cuentas ni telemetria. C# + WPF sobre .NET 9.
 El menu tiene **Iluminacion** (de todos los dispositivos) y una capsula por dispositivo con
 su estado; al abrirla aparecen sus opciones. Mouse: rendimiento, botones, macros y puntero
 de Windows. Grafica: ventiladores, overclock y metricas. RAM: solo luz (su capsula abre
-Iluminacion). Las paginas entran con una animacion corta y la ventana usa las animaciones de
+Iluminacion). Audifonos Logitech G432: ecualizador y volumen (su capsula abre su pagina).
+**Juegos** tiene la biblioteca y un perfil por juego. Las paginas entran con una animacion corta y la ventana usa las animaciones de
 Windows al minimizar y maximizar.
 
 - **Rendimiento**: hasta 5 etapas de DPI (200-8500, paso 100) y sondeo 125/500/1000 Hz.
@@ -36,9 +37,22 @@ Windows al minimizar y maximizar.
   ADLX, la API del driver de AMD; sin administrador. Colmillo reaplica la curva al iniciar.
 - **Overclock**: los modos automaticos del driver de AMD (los de Gigabyte Control Center):
   Silencioso, Equilibrado, Rage y overclock automatico. Se reaplican al iniciar.
-- **Metricas**: FPS, grafica (uso, temperaturas, relojes, VRAM, consumo, ventilador), CPU
-  (uso y reloj, total y por nucleo; temperatura Tctl y por CCD) y RAM, encima de los juegos
-  como RivaTuner. `Ctrl+Shift+O` lo muestra u oculta.
+- **Metricas**: FPS (actual, promedio, 1 % y 0,1 % bajo, minimo, maximo, tiempo de cuadro y
+  su grafico, medidos como PresentMon por ETW), grafica (uso, temperaturas, relojes, VRAM,
+  consumo, ventilador), CPU (uso y reloj, total y por nucleo; temperatura Tctl y por CCD) y
+  RAM, encima de los juegos como RivaTuner. Se elige fuente, tamano, colores (etiquetas,
+  valores, fondo, grafico), opacidad, esquinas, disposicion (por grupos, una por linea, todo
+  en una linea), orden de cada metrica, posicion (6 puntos, desplazamiento y monitor) y FPS con
+  color segun umbrales, con vista previa. `Ctrl+Shift+O` lo muestra u oculta.
+- **Audifonos G432**: ecualizador de 5 bandas en el propio audifono (frecuencia, Q y ganancia,
+  con curva y puntos de partida), volumen de salida y microfono. Reemplaza a G HUB (la primera
+  vez adopta su ecualizador). DTS y reduccion de ruido eran del driver de G HUB, no del audifono.
+- **Juegos**: detecta Steam, Epic, GOG, Riot, Ubisoft y EA, y se pueden agregar .exe. Cada
+  juego puede tener su iluminacion, mouse (DPI, sondeo), grafica (modo y curva), overlay de
+  metricas y ecualizador: se ponen al abrir el juego y vuelven solos al cerrarlo.
+- **Drivers**: el instalador (opcional) y Ajustes buscan en amd.com el driver de la grafica
+  Radeon y del chipset Ryzen, los bajan, comprueban la firma de AMD y abren su instalador (o
+  lo corren sin preguntas).
 - **Componentes** (Ajustes): al iniciar, Colmillo arranca PawnIO si estaba detenido y
   detiene el servicio de Kingston FURY CTRL, que pisa la luz de la RAM. Si la RAM o la
   grafica no aparecen, reintenta solo; se ve el detalle en `%APPDATA%\Colmillo\dispositivos.log`.

@@ -41,6 +41,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "inicio"; Description: "Iniciar Colmillo con Windows (en la bandeja)"; GroupDescription: "Opciones:"
 Name: "escritorio"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Opciones:"; Flags: unchecked
+Name: "drivers"; Description: "Buscar en amd.com e instalar los drivers de la gráfica y el chipset AMD"; GroupDescription: "Drivers:"
+Name: "drivers\silencioso"; Description: "Instalarlos sin preguntas (si no, se abre el instalador de AMD para elegir las opciones)"; GroupDescription: "Drivers:"; Flags: unchecked
 Name: "ram"; Description: "Controlar la luz de la RAM (instala PawnIO, driver firmado de código abierto)"; GroupDescription: "Opciones:"; Check: not TienePawnIO
 
 [Files]
@@ -54,6 +56,9 @@ Name: "{userdesktop}\Colmillo"; Filename: "{app}\Colmillo.exe"; Tasks: escritori
 
 [Run]
 Filename: "winget.exe"; Parameters: "install --id namazso.PawnIO --source winget --accept-package-agreements --accept-source-agreements"; StatusMsg: "Instalando PawnIO..."; Flags: runhidden waituntilterminated; Tasks: ram
+; Drivers: Colmillo los busca en amd.com, los baja, comprueba la firma de AMD y abre su
+; instalador (pide administrador por su cuenta). No en las actualizaciones silenciosas.
+Filename: "{app}\Colmillo.exe"; Parameters: "--drivers {code:DriverArgs}"; StatusMsg: "Buscando drivers de AMD..."; Flags: nowait; Tasks: drivers; Check: not EsActualizacion
 ; Primera instalacion: se ofrece abrir Colmillo al final. Con PawnIO se abre elevado (un
 ; UAC): asi crea sus tareas de inicio y despues ya no vuelve a preguntar.
 Filename: "{app}\Colmillo.exe"; Parameters: "--relanzado {code:InicioArgs}"; Description: "Abrir Colmillo"; Flags: postinstall nowait skipifsilent shellexec; Verb: "runas"; Check: TienePawnIO
@@ -75,6 +80,11 @@ end;
 function EsActualizacion: Boolean;
 begin
   Result := ExpandConstant('{param:ACTUALIZACION|}') <> '' ;
+end;
+
+function DriverArgs(Param: String): String;
+begin
+  if WizardIsTaskSelected('drivers\silencioso') then Result := '--silencioso' else Result := '';
 end;
 
 function InicioArgs(Param: String): String;

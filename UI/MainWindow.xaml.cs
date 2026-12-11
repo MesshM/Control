@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     static RamService Ram => App.Current.Ram;
     static GpuService Gpu => App.Current.Gpu;
     static AmdService Amd => App.Current.Amd;
+    static HeadsetService Headset => App.Current.Headset;
 
     public MainWindow()
     {
@@ -83,6 +84,8 @@ public partial class MainWindow : Window
             "Ventiladores" => new FansPage(),
             "Overclock" => new OverclockPage(),
             "Métricas" => new MetricsPage(),
+            "Juegos" => new GamesPage(),
+            "Audífonos" => new HeadsetPage(),
             _ => new SettingsPage(),
         };
         _ramLighting = false;
@@ -98,13 +101,30 @@ public partial class MainWindow : Window
         MouseCapsule.IsChecked = capsule == MouseCapsule;
         GpuCapsule.IsChecked = capsule == GpuCapsule;
         RamCapsule.IsChecked = false;
+        HeadsetCapsule.IsChecked = NavHeadset.IsChecked == true;
         Reveal(MouseOptions, capsule == MouseCapsule);
         Reveal(GpuOptions, capsule == GpuCapsule);
         UpdateStatus();
     }
 
+    /// <summary>Muestra una pagina que no esta en el menu (el perfil de un juego, su overlay).</summary>
+    public void Navigate(FrameworkElement page, string name)
+    {
+        Page.Content = page;
+        CurrentPage = name;
+        Scroller.ScrollToTop();
+        Motion.Appear(page, offset: 14);
+    }
+
     void Capsule_Click(object sender, RoutedEventArgs e)
     {
+        if (sender == HeadsetCapsule)
+        {
+            if (NavHeadset.IsChecked == true) Nav_Checked(NavHeadset, e);
+            else NavHeadset.IsChecked = true;
+            HeadsetCapsule.IsChecked = true;
+            return;
+        }
         if (sender == RamCapsule)
         {
             // La RAM no tiene opciones propias: se abre su luz.
@@ -145,6 +165,9 @@ public partial class MainWindow : Window
         };
         GpuCapsule.Content = Capsule("", gpuName, gpuStatus, Gpu.Available || Amd.Available ? "Ok" : "Ink300",
             chevron: true, open: GpuOptions.Visibility == Visibility.Visible);
+
+        HeadsetCapsule.Content = Capsule("", "Logitech G432", Headset.Status, Headset.Available ? "Ok" : "Ink300",
+            chevron: false, open: false);
 
         RamCapsule.Content = Capsule("", "Memoria RAM", Ram.Available ? $"{Ram.Modules} módulo{(Ram.Modules == 1 ? "" : "s")} FURY" : Ram.Status, Ram.Available ? "Ok" : Ram.Status == "Buscando…" ? "Ink300" : "Warn",
             chevron: false, open: false);

@@ -47,6 +47,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                 <StackPanel x:Name="Nav">
                     <RadioButton Style="{StaticResource NavPill}" Tag="&#xE706;" Content="Iluminación" GroupName="nav" Checked="Nav_Checked" x:Name="NavLighting" />
+                    <RadioButton Style="{StaticResource NavPill}" Tag="&#xE7FC;" Content="Juegos" GroupName="nav" Checked="Nav_Checked" x:Name="NavGames" />
 
                     <TextBlock Style="{StaticResource Label}" Text="DISPOSITIVOS" Margin="14,14,0,8" />
 
@@ -67,6 +68,10 @@
 
                     <!-- La RAM solo tiene luz: su capsula lleva a Iluminacion. -->
                     <ToggleButton Style="{StaticResource DeviceCapsule}" x:Name="RamCapsule" Click="Capsule_Click" />
+
+                    <!-- Los audifonos tienen una sola pagina: su capsula la abre. -->
+                    <ToggleButton Style="{StaticResource DeviceCapsule}" x:Name="HeadsetCapsule" Click="Capsule_Click" />
+                    <RadioButton x:Name="NavHeadset" Content="Audífonos" GroupName="nav" Checked="Nav_Checked" Visibility="Collapsed" />
                 </StackPanel>
             </ScrollViewer>
         </DockPanel>

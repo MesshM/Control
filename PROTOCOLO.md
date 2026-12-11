@@ -242,18 +242,36 @@ de modelos anteriores (y de OpenRGB) sino un controlador nuevo:
 | `17 01` | leer si salio del modo app (byte 2 = 1: todavia no) |
 | `18 01` | "LedAPPClose": salir del modo en que lo maneja una app |
 
-**Tras reiniciar la PC el controlador arranca en modo app** (el de la sincronizacion de RGB
-Fusion, `16` cuadro a cuadro) y no hace caso a `12` hasta recibir `18`. Por eso la grafica
-solo cambiaba con Gigabyte Control Center abierto: `LedControlEx.SettingApply` de `ucVga.dll`
-manda `18`, lee `17` y recien ahi `12`. GCC solo usa estos 7 comandos (`10`-`13`, `16`-`18`).
-Colmillo manda `18` antes de cada cambio pero **no lee `17`**: en esta tarjeta esa lectura
-falla y la escritura siguiente de la misma sesion de ADL tambien (probado: `w18=0 w17=0
-r17=-1 w12=-1`; sin leer, `w18=0 w12=0`). IL leido con un volcador propio sobre
-`System.Reflection.Metadata` (`ucVga.dll` es .NET).
+**`18` no va antes de cada cambio (corregido despues de v0.7).** En
+`LedControlEx.SettingApply` de `ucVga.dll`, `18` → leer `17` → `12` es solo la rama
+`_IsAppClose`: lo que hace GCC **al cerrarse**, para que la tarjeta vuelva a su efecto
+guardado (si `17` dice que el firmware no lo hace solo, GCC lo manda con `12`). Un cambio
+normal desde GCC es **solo `12`** (y `12` + `13` al guardar). Colmillo mandaba `18` y 200 ms
+despues `12`: la tarjeta volvia a lo guardado y pisaba el cambio, asi que la luz "no
+respondia" aunque ADL devolviera 0 en todo. GCC solo usa estos 7 comandos (`10`-`13`,
+`16`-`18`). `17` en esta tarjeta no se puede leer (`r17=-1`, y la escritura siguiente de la
+misma sesion tambien falla). IL leido con un volcador propio sobre
+`System.Reflection.Metadata` y con ILSpy (`ucVga.dll` es .NET).
 
-Efectos (`12`): 0 apagado, 1 estatico, 2 respiracion, 3 destello, 4 doble destello,
-5 ciclo de colores. Velocidad y brillo van de 0 a 10. Apagado manda el color en cero.
+Efectos (`12`, byte 2) en ids del **firmware**, que no son los de la interfaz de GCC
+(`GvLedEx.LedEffect`); los traduce `GvLedApiEx.MatchExEffectId`:
+
+| Interfaz | Firmware |
+|---|---|
+| 0 apagado | 0 |
+| 1 estatico | 1 |
+| 2 respiracion | 2 |
+| 3 destello | 5 |
+| 4 doble destello | 3 |
+| 5 ciclo de colores | 7 |
+
+Colmillo mandaba los de la interfaz (destello, doble destello y ciclo salian cambiados).
+Velocidad y brillo van de 0 a 10. Apagado manda el color en cero.
 Gigabyte espera 120 ms tras cada escritura y 200 ms tras cada lectura.
+
+`AorusLcdService` (servicio de GCC, `GBT_VGA\Service`) no toca este controlador: al arrancar
+busca la pantalla LCD de las AORUS en `0x76` y `0x61` y, si no contesta (esta tarjeta no
+tiene), no hace nada mas.
 
 El controlador responde **una sola lectura** por sesion de ADL: la segunda falla (y la
 escritura siguiente tambien) hasta crear otra sesion. Por eso Colmillo lee solo el modelo
@@ -276,6 +294,16 @@ toca en el turno "malo" del controlador). Colmillo buscaba una sola vez y quedab
 encontrada" hasta reiniciarlo: parecia que hacia falta abrir RGB Fusion, pero no. Probado con
 Gigabyte Control Center cerrado: responde en el adaptador 0 (y en el 3, la misma tarjeta).
 Ahora reintenta a 1, 3, 5, 10, 20 y 30 s, y vuelve a buscar al salir de suspension.
+
+**Adaptador equivocado (v0.7).** La tarjeta aparece como cinco adaptadores de ADL (uno por
+salida, mismo `SUBSYS_24291458`). Tras una lectura que falla, el controlador **rechaza toda
+escritura por ~0,6 s**, aun desde otra sesion (probado con sesiones nuevas cada 280 ms:
+`w=0 r=-1`, `w=-1`, `w=-1`, `w=0 r=0`). Colmillo probaba todos los adaptadores seguidos en una
+sola sesion: podia quedarse con una respuesta basura. Ahora: solo adaptadores con SUBSYS
+`....1458` (activos primero), una sesion por adaptador, 700 ms de espera tras cada fallo, y el
+modelo tiene que ser el SSID (`24 29`). Con esa separacion el modelo contesta siempre.
+`0x17` no se puede leer en esta tarjeta (siempre `r=-1`); GCC en ese caso igual manda `12`.
+Tras `18` se esperan 200 ms (como GCC; con 80 ms el `12` a veces se ignoraba).
 
 ## Ventiladores de la grafica (ADLX)
 
@@ -329,6 +357,68 @@ Son los modos que ofrece Gigabyte Control Center para esta tarjeta.
 - Overlay: ventana WPF transparente, `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`, siempre arriba.
   No inyecta nada en el juego (seguro con Vanguard/EAC); no se ve en pantalla completa
   exclusiva de DX9/DX11 antiguos. `Ctrl+Shift+O` lo muestra u oculta.
+
+## ADLX: busqueda tras reiniciar (v0.7)
+
+`AMDADLXServ` arranca despues que Colmillo: `ADLXInitialize` o `IsSupportedManualFanTuning`
+fallan un rato. Antes, si la busqueda (2, 5 y 15 s) se rendia, la pagina abria ADLX pero
+`Available`/curva/tuning nunca se actualizaban con la sesion abierta: "no encuentra ninguna
+grafica" hasta suspender. Ahora reintenta hasta ~4 min y cualquier uso exitoso de la sesion
+marca la grafica como encontrada y la reconecta.
+
+## Tiempos de cuadro (ETW)
+
+Como PresentMon: sesion de tiempo real `Colmillo-Cuadros` (necesita administrador) con
+Microsoft-Windows-DXGI (`CA11C036-...`, keywords `0x8000000000000002`, evento 42
+Present_Start), Microsoft-Windows-D3D9 (`783ACA0A-...`, evento 1) y Microsoft-Windows-DxgKrnl
+(`802EC45A-...`, keywords Base|Present `0x8000001`, nivel 4; eventos 184 Present_Info,
+168 Flip_Info, 252 FlipMultiPlaneOverlay_Info). Solo cuenta el proceso de la ventana en primer
+plano; una fuente por proceso (DXGI > D3D9 > DxgKrnl) para no duplicar cuadros. `ClientContext
+= 1`: marcas en QPC. Ventana movil de 30 s: promedio, 1 % / 0,1 % bajo (percentil 99 / 99,9 del
+tiempo de cuadro), minimo y maximo por segundo. Al minuto 20 s deja en `dispositivos.log`
+cuantos eventos llegaron de cada fuente.
+
+## Audifonos Logitech G432 (USB, VID 0x046D PID 0x0A9C)
+
+El adaptador USB es un DSP **Conexant CX2089x**. G HUB lo maneja con `logi_audio_conexant.dll`
+(exporta `logi_cxaudio_*`); se capturo su trafico enganchando la IAT de la DLL (WriteFile,
+ReadFile, GetOverlappedResult) desde Python. Coleccion HID `MI_03&COL01` (salida 39 bytes,
+entrada 35).
+
+| Salida (reporte 4) | Uso |
+|---|---|
+| `04 00 n hi lo` | leer n bytes de RAM en `hi lo` (respuesta `05 datos...`) |
+| `04 40 n hi lo datos` | escribir RAM |
+| `04 20 n hi lo` | leer EEPROM |
+
+- `0x1152` bits 0-1: perfil de EQ activo (4 juegos de coeficientes).
+- Coeficientes: `0x0FE9 + perfil*0x37 + banda*0x0B`, 11 bytes por banda: b0, b1, b2, -a1, -a2
+  (int16 LE con escala 2^(15-s)) y `s+2`; `s = floor(log2(max|coef|)) + 1`. Filtro de pico RBJ a
+  48 kHz (coincide con lo de G HUB a menos de 0,1 %). Banda plana: b0 = `0x4000`, s = 1.
+- Aplicar: esperar a que el bit 0 de `0x1154` este en 0, escribir las bandas, leer `0x1154`
+  y escribirlo **con el bit 0 prendido** (`valor | 1`), esperar 200 ms. Es una escritura de un
+  bit (vtable `+0x118` de la DLL, llamada con bit 0 y valor 1); el wait previo es `+0x110`.
+  Los otros bits son del firmware: `0x80` con el audio parado (asi en la captura, por eso
+  parecia `0x81` fijo) y `0x92` sonando. Escribir `0x81` fijo borraba `0x12` y **cortaba el
+  audio** hasta cambiar de dispositivo en Windows (corregido despues de v0.7).
+- EEPROM `0x3F3C + 8*banda`: lo que guardo G HUB (frecuencia u16, Q y ganancia s8.8). Colmillo
+  lo adopta la primera vez y no escribe la EEPROM.
+
+El G432 **no tiene sidetone**: su topologia USB (IDeviceTopology) es ADC-Mute-Volume-AGC hacia
+la captura y Volume-Mute-DAC hacia la salida, sin mezcla. El JSON de G HUB tampoco lo declara
+(`hasEq`, `hasDtsHx2e`, `hasDenoiser`). DTS Headphone:X y la reduccion de ruido son del APO de
+audio de G HUB, no del audifono.
+
+## Drivers de AMD
+
+La pagina de soporte (`/support/downloads/drivers.html/graphics/radeon-rx/radeon-rx-9000-series/
+amd-radeon-rx-9060-xt.html`) viene renderizada: "Revision Number Adrenalin 26.10.1 WHQL
+(Recommended) File Size 887 MB" y el enlace
+`drivers.amd.com/drivers/whql-amd-software-adrenalin-edition-<ver>-win11-b.exe`. El chipset
+(`amd_chipset_software_<ver>.exe`) sale de cualquier pagina de chipset. `drivers.amd.com`
+**exige `Referer: https://www.amd.com/`** (sin el, 302 a "Download-Incomplete"). Lo instalado:
+`RadeonSoftwareVersion` en la clave de clase de pantalla y "AMD Chipset Software" en
+Desinstalar. Antes de ejecutar: WinVerifyTrust y firmante "Advanced Micro Devices".
 
 ## Macros
 

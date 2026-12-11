@@ -26,6 +26,8 @@ public partial class App : Application
     public RamService Ram { get; private set; } = null!;
     public GpuService Gpu { get; private set; } = null!;
     public AmdService Amd { get; private set; } = null!;
+    public HeadsetService Headset { get; private set; } = null!;
+    public Core.Games.GameService Games { get; private set; } = null!;
     public Core.Metrics.MetricsService Metrics { get; private set; } = null!;
     MetricsOverlay? _overlay;
     HotKey? _overlayKey;
@@ -51,6 +53,17 @@ public partial class App : Application
             a.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, a) => LogError(a.ExceptionObject as Exception);
+
+        if (e.Args.Contains("--drivers"))
+        {
+            // Lo abre el instalador al terminar (o Ajustes): solo la ventana de drivers, aparte
+            // de la Colmillo que este en la bandeja.
+            Settings = AppSettings.Load();
+            ApplyTheme();
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            new DriversWindow(auto: true, silent: e.Args.Contains("--silencioso") || Settings.DriverInstall == "silenciosa").Show();
+            return;
+        }
 
         if (e.Args.Contains("--desinstalar"))
         {
@@ -139,10 +152,16 @@ public partial class App : Application
             _ = Ram.RecheckAsync();
             _ = Gpu.RecheckAsync();
             _ = Amd.ConnectAndApplyAsync();
+            _ = Headset.ConnectAndApplyAsync();
         };
-        _recheckTimer.Tick += (_, _) => { _recheckTimer.Stop(); _ = Device.RecheckAsync(); };
+        _recheckTimer.Tick += (_, _) =>
+        {
+            _recheckTimer.Stop();
+            _ = Device.RecheckAsync();
+            _ = Headset.RecheckAsync();
+        };
 
-        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); Settings.Save(); };
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
 
         if (Settings.LightingTogether) Settings.SyncToMouse();
         Ram = new RamService(Settings);
@@ -151,12 +170,17 @@ public partial class App : Application
         Gpu.StateChanged += () => Dispatcher.BeginInvoke(() => _window?.Refresh());
         Amd = new AmdService(Settings);
         Amd.StateChanged += () => Dispatcher.BeginInvoke(() => _window?.Refresh());
+        Headset = new HeadsetService(Settings);
+        Headset.StateChanged += () => Dispatcher.BeginInvoke(() => _window?.Refresh());
+        if (Settings.Headset.CloseGHub && HeadsetService.GHubRunning()) HeadsetService.CloseGHub();
         Metrics = new Core.Metrics.MetricsService(Amd);
+        Games = new Core.Games.GameService(Settings, Dispatcher);
         // Ctrl+Shift+O muestra u oculta las metricas en pantalla, tambien dentro de un juego.
         _overlayKey = new HotKey(HotKey.Control | HotKey.Shift, 0x4F);
         _overlayKey.Pressed += () =>
         {
-            Settings.Metrics.Overlay = !Settings.Metrics.Overlay;
+            var p = OverlayProfile;
+            p.Overlay = !p.Overlay;
             SaveSoon();
             UpdateOverlay();
             _window?.Refresh();
@@ -166,11 +190,12 @@ public partial class App : Application
         SystemIntegration.SetStartWithWindows(Settings.StartWithWindows);
         // Arrancando en la bandeja, se recorta la memoria recien despues de conectar:
         // el JIT y el primer I/O HID son lo que mas infla el arranque.
-        Task.WhenAll(Device.ConnectAndApplyAsync(), Ram.ConnectAndApplyAsync(), Gpu.ConnectAndApplyAsync(), Amd.ConnectAndApplyAsync()).ContinueWith(_ => Dispatcher.BeginInvoke(async () =>
+        Task.WhenAll(Device.ConnectAndApplyAsync(), Ram.ConnectAndApplyAsync(), Gpu.ConnectAndApplyAsync(), Amd.ConnectAndApplyAsync(), Headset.ConnectAndApplyAsync()).ContinueWith(_ => Dispatcher.BeginInvoke(async () =>
         {
             // Cada uno se conecto a su ritmo: en "todos juntos" se vuelve a arrancar el efecto a la vez.
             if (Settings.LightingTogether) await ApplyLightingTogetherAsync();
             _ = Task.Run(Core.Metrics.MetricsService.LogCpuTemperature);
+            Games.Start();
             if (_window is null) SystemIntegration.TrimMemory();
         }));
 
@@ -179,17 +204,32 @@ public partial class App : Application
 
     public bool OverlayHotKeyRegistered => _overlayKey?.Registered == true;
 
-    /// <summary>Abre o cierra el overlay de metricas segun los ajustes; con cambios de formato, lo rehace.</summary>
+    /// <summary>
+    /// El overlay que vale ahora: el del perfil del juego abierto (si tiene uno propio) o el general.
+    /// </summary>
+    public Core.MetricsProfile OverlayProfile => Games?.ActiveProfile is { UseMetrics: true } game ? game.Metrics : Settings.Metrics;
+
+    public void MainWindowRefresh() => _window?.Refresh();
+
+    /// <summary>Abre o cierra el overlay de metricas segun el perfil vigente.</summary>
     public void UpdateOverlay(bool rebuild = false)
     {
-        if (rebuild || !Settings.Metrics.Overlay)
+        var p = OverlayProfile;
+        if (rebuild || !p.Overlay)
         {
             _overlay?.Close();
             _overlay = null;
         }
-        if (!Settings.Metrics.Overlay || _overlay is not null) return;
-        _overlay = new MetricsOverlay(Metrics, Settings.Metrics);
-        if (!Settings.Metrics.OnlyInGames) _overlay.Show();
+        if (!p.Overlay || _overlay is not null) return;
+        _overlay = new MetricsOverlay(Metrics, () => OverlayProfile, () => Games?.Active is not null);
+        if (!p.OnlyInGames) _overlay.Show();
+    }
+
+    /// <summary>Tras cambiar la apariencia: el overlay abierto se reubica ya (se redibuja solo cada segundo).</summary>
+    public void RefreshOverlay()
+    {
+        UpdateOverlay();
+        _overlay?.Place();
     }
 
     /// <summary>Aplica la luz de mouse, RAM y grafica arrancando el efecto en el mismo instante.</summary>
@@ -241,6 +281,20 @@ public partial class App : Application
             // El aviso arranco el render de WPF; si no hay ventana, se devuelve esa memoria.
             if (_window is null) SystemIntegration.TrimMemory();
         });
+    }
+
+    /// <summary>Guarda ya; si falla queda en dispositivos.log (antes se perdia sin aviso).</summary>
+    void SaveNow()
+    {
+        try
+        {
+            Settings.Save();
+        }
+        catch (Exception ex)
+        {
+            DeviceLog.Write($"Ajustes: no se pudieron guardar ({ex.GetType().Name}: {ex.Message})");
+            LogError(ex);
+        }
     }
 
     /// <summary>Guarda los ajustes un rato despues del ultimo cambio (un slider manda decenas).</summary>
@@ -326,12 +380,13 @@ public partial class App : Application
         if (_quitting) return;
         _quitting = true;
         _saveTimer.Stop();
-        Settings.Save();
+        SaveNow();
         _watchdog?.Dispose();
         _tray?.Dispose();
         Device.Dispose();
         _overlay?.Close();
         _overlayKey?.Dispose();
+        Games.Dispose();
         Ram.Dispose();
         Gpu.Flush();
         Shutdown();

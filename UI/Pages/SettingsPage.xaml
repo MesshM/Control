@@ -87,9 +87,22 @@
 
         <Border Style="{StaticResource Card}" Margin="0,18,0,0">
             <StackPanel>
+                <TextBlock Style="{StaticResource H2}" Text="Drivers" Margin="0,0,0,4" />
+                <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,0,0,12"
+                           Text="Busca en amd.com el driver de la gráfica Radeon y el del chipset Ryzen, los baja de drivers.amd.com, comprueba la firma de AMD y abre su instalador." />
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Segment}" GroupName="drivermode" Content="Abrir el instalador de AMD" Tag="abrir" Checked="DriverMode_Checked" x:Name="DriverOpen" />
+                    <RadioButton Style="{StaticResource Segment}" GroupName="drivermode" Content="Sin preguntas" Tag="silenciosa" Checked="DriverMode_Checked" x:Name="DriverSilent" />
+                </StackPanel>
+                <Button Style="{StaticResource Outline}" Content="Buscar drivers" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Drivers_Click" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,18,0,0">
+            <StackPanel>
                 <TextBlock Style="{StaticResource H2}" Text="Privacidad" Margin="0,0,0,8" />
                 <TextBlock Style="{StaticResource Sub}"
-                           Text="Sin cuentas ni telemetría. Colmillo solo se conecta a internet cuando aprietas &quot;Buscar actualizaciones&quot;, y solo a GitHub: no envía nada de esta PC. Los ajustes viven en %APPDATA%\Colmillo\ajustes.json." />
+                           Text="Sin cuentas ni telemetría. Colmillo solo se conecta a internet cuando aprietas &quot;Buscar actualizaciones&quot; (a GitHub) o &quot;Buscar drivers&quot; (a amd.com): no envía nada de esta PC. Los ajustes viven en %APPDATA%\Colmillo\ajustes.json." />
                 <Button Style="{StaticResource Outline}" Content="Abrir carpeta de ajustes" HorizontalAlignment="Left" Margin="0,14,0,0" Click="OpenFolder_Click" />
             </StackPanel>
         </Border>

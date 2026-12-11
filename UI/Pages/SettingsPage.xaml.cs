@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Colmillo.Core;
 using Colmillo.Shell;
+using Colmillo.UI;
 
 namespace Colmillo.UI.Pages;
 
@@ -20,6 +21,8 @@ public partial class SettingsPage : PageBase
         Loading = true;
         ThemeSystem.IsChecked = Settings.Theme == "sistema";
         ThemeLight.IsChecked = Settings.Theme == "claro";
+        DriverOpen.IsChecked = Settings.DriverInstall != "silenciosa";
+        DriverSilent.IsChecked = Settings.DriverInstall == "silenciosa";
         ThemeDark.IsChecked = Settings.Theme == "oscuro";
         Startup.IsChecked = Settings.StartWithWindows;
         Tray.IsChecked = Settings.CloseToTray;
@@ -225,6 +228,16 @@ public partial class SettingsPage : PageBase
             InstallButton.IsEnabled = CheckButton.IsEnabled = true;
         }
     }
+
+    void DriverMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (Loading) return;
+        Settings.DriverInstall = (string)((RadioButton)sender).Tag;
+        App.Current.SaveSoon();
+    }
+
+    void Drivers_Click(object sender, RoutedEventArgs e) =>
+        new DriversWindow(auto: false, silent: Settings.DriverInstall == "silenciosa") { Owner = Window.GetWindow(this) }.Show();
 
     void OpenFolder_Click(object sender, RoutedEventArgs e)
     {

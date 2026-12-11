@@ -12,7 +12,7 @@ namespace Colmillo.UI.Pages;
 public partial class FansPage : PageBase
 {
     // Puntos de partida: temperatura (°C) y velocidad (%). Se ajustan a los rangos del driver.
-    static readonly (string Name, (int T, int S)[] Points)[] PresetCurves =
+    public static readonly (string Name, (int T, int S)[] Points)[] PresetCurves =
     [
         ("Silenciosa", [(40, 20), (55, 30), (65, 45), (75, 65), (85, 100)]),
         ("Equilibrada", [(35, 25), (50, 35), (60, 50), (70, 70), (80, 100)]),
@@ -50,6 +50,7 @@ public partial class FansPage : PageBase
         Loaded += async (_, _) =>
         {
             await Amd.BeginMonitorAsync();
+            Amd.EnsureConnected();
             await Poll();
             _poll.Start();
         };
@@ -71,7 +72,8 @@ public partial class FansPage : PageBase
         var curve = Amd.Curve;
         var ok = Amd.Available && curve is not null && F.Points is not null;
         CurveCard.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-        Missing.Visibility = ok || Amd.Status == "Buscando…" ? Visibility.Collapsed : Visibility.Visible;
+        Missing.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+        ShowSearching(Amd.Status == "Buscando…");
         if (ok)
         {
             Subtitle.Text = $"{Amd.Name}. La curva la aplica el driver de AMD; Colmillo la vuelve a poner al iniciar.";
@@ -142,8 +144,18 @@ public partial class FansPage : PageBase
         });
     }
 
+    void ShowSearching(bool searching)
+    {
+        MissingTitle.Text = searching ? "Buscando la gráfica…" : "No hay control de ventiladores";
+        MissingText.Text = searching
+            ? "Después de reiniciar, el driver de AMD puede tardar un rato en responder. Colmillo sigue intentando solo."
+            : "Colmillo usa ADLX, la API que trae el driver de AMD. Hace falta una gráfica AMD con control manual del ventilador y el driver Adrenalin instalado.";
+        RetryButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     async void Retry_Click(object sender, RoutedEventArgs e)
     {
+        ShowSearching(true);
         await Amd.ConnectAndApplyAsync();
         Reload();
     }

@@ -24,6 +24,7 @@ public sealed class GpuService
     readonly AppSettings _settings;
     readonly SemaphoreSlim _io = new(1, 1);
     int? _adapter;
+    int _failures;
     bool _searched;
     bool _searching;
     CancellationTokenSource? _pendingSave;
@@ -107,6 +108,12 @@ public sealed class GpuService
             }
             StateChanged?.Invoke();
         }
+        if (!connect && !_searched)
+        {
+            // Quedo marcada para volver a buscar (fallos seguidos): se busca y se aplica.
+            await Run(connect: true, start);
+            return;
+        }
         var g = _settings.Gpu;
         // Juntos: la velocidad mas lenta, la que mejor sigue al mouse.
         var speed = _settings.LightingTogether ? 1 : g.Speed;
@@ -120,7 +127,21 @@ public sealed class GpuService
         try
         {
             using var gpu = GigabyteGpu.Open(_adapter);
-            if (gpu is null || !action(gpu)) DeviceLog.Write("Gráfica: el controlador de luz no aceptó el comando");
+            if (gpu is null || !action(gpu))
+            {
+                DeviceLog.Write($"Gráfica: el controlador de luz no aceptó el comando (adaptador {_adapter}, ADL {gpu?.LastError})");
+                // Tras reiniciar puede responder otro adaptador (otra salida de video): con dos
+                // fallos seguidos se vuelve a buscar en el proximo cambio.
+                if (++_failures >= 2)
+                {
+                    _failures = 0;
+                    _searched = false;
+                }
+            }
+            else
+            {
+                _failures = 0;
+            }
         }
         finally
         {

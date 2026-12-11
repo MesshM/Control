@@ -31,8 +31,9 @@
 
         <Border Style="{StaticResource Card}" x:Name="Missing" Visibility="Collapsed">
             <StackPanel>
-                <TextBlock Style="{StaticResource H2}" Text="No hay modos de tuning" Margin="0,0,0,6" />
-                <TextBlock Style="{StaticResource Sub}" Text="Hace falta una gráfica AMD y el driver Adrenalin (ADLX)." />
+                <TextBlock x:Name="MissingTitle" Style="{StaticResource H2}" Text="No hay modos de tuning" Margin="0,0,0,6" />
+                <TextBlock x:Name="MissingText" Style="{StaticResource Sub}" Text="Hace falta una gráfica AMD y el driver Adrenalin (ADLX)." />
+                <Button x:Name="RetryButton" Style="{StaticResource Outline}" Content="Reintentar" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Retry_Click" />
             </StackPanel>
         </Border>
     </StackPanel>

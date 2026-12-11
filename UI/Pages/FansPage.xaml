@@ -78,10 +78,10 @@
 
         <Border Style="{StaticResource Card}" x:Name="Missing" Visibility="Collapsed">
             <StackPanel>
-                <TextBlock Style="{StaticResource H2}" Text="No hay control de ventiladores" Margin="0,0,0,6" />
-                <TextBlock Style="{StaticResource Sub}"
+                <TextBlock x:Name="MissingTitle" Style="{StaticResource H2}" Text="No hay control de ventiladores" Margin="0,0,0,6" />
+                <TextBlock x:Name="MissingText" Style="{StaticResource Sub}"
                            Text="Colmillo usa ADLX, la API que trae el driver de AMD. Hace falta una gráfica AMD con control manual del ventilador y el driver Adrenalin instalado." />
-                <Button Style="{StaticResource Outline}" Content="Reintentar" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Retry_Click" />
+                <Button x:Name="RetryButton" Style="{StaticResource Outline}" Content="Reintentar" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Retry_Click" />
             </StackPanel>
         </Border>
     </StackPanel>

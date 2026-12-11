@@ -1,9 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using Colmillo.Core;
 using Colmillo.Core.Metrics;
 
@@ -33,14 +31,17 @@ public sealed class MetricsOverlay : Window
     static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     readonly MetricsService _metrics;
-    readonly MetricsProfile _profile;
-    readonly Grid _table = new();
+    readonly Func<MetricsProfile> _profile;
+    readonly Func<bool> _inGame;
     IntPtr _hwnd;
 
-    public MetricsOverlay(MetricsService metrics, MetricsProfile profile)
+    /// <param name="profile">El perfil vigente (el del juego abierto o el general).</param>
+    /// <param name="inGame">Hay un juego de la seccion Juegos abierto (para "solo en juegos").</param>
+    public MetricsOverlay(MetricsService metrics, Func<MetricsProfile> profile, Func<bool> inGame)
     {
         _metrics = metrics;
         _profile = profile;
+        _inGame = inGame;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -51,15 +52,6 @@ public sealed class MetricsOverlay : Window
         IsHitTestVisible = false;
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        _table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Content = new Border
-        {
-            Child = _table,
-            Padding = new Thickness(10, 6, 12, 6),
-            CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Color.FromArgb(0x70, 0x10, 0x10, 0x14)),
-        };
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
@@ -77,51 +69,81 @@ public sealed class MetricsOverlay : Window
 
     void Render(MetricsSnapshot s)
     {
-        // Solo en juegos: el driver cuenta FPS cuando hay una app 3D en primer plano.
-        var show = !_profile.OnlyInGames || s.Gpu?.Fps is not null;
+        var p = _profile();
+        // Solo en juegos: el driver cuenta FPS con una app 3D en primer plano, o hay un juego
+        // de la seccion Juegos abierto.
+        var show = !p.OnlyInGames || s.Gpu?.Fps is not null || _inGame();
         if (!show)
         {
             if (IsVisible) Hide();
             return;
         }
-        var lines = MetricsFormat.Lines(s, _profile.Shown);
-        _table.Children.Clear();
-        _table.RowDefinitions.Clear();
-        var accent = (Brush)Application.Current.FindResource("Accent500");
-        for (var i = 0; i < lines.Count; i++)
-        {
-            _table.RowDefinitions.Add(new RowDefinition());
-            var label = Cell(lines[i].Label, accent, bold: true);
-            var value = Cell(lines[i].Values, Brushes.White, bold: false);
-            value.Margin = new Thickness(12, 0, 0, 0);
-            Grid.SetRow(label, i);
-            Grid.SetRow(value, i);
-            Grid.SetColumn(value, 1);
-            _table.Children.Add(label);
-            _table.Children.Add(value);
-        }
+        Content = OverlayView.Build(s, p);
         if (!IsVisible) Show();
+        Place();
         // Un juego que pasa a primer plano puede quedar encima: se reafirma cada segundo.
         if (_hwnd != IntPtr.Zero) SetWindowPos(_hwnd, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
-    TextBlock Cell(string text, Brush brush, bool bold) => new()
-    {
-        Text = text,
-        Foreground = brush,
-        FontSize = _profile.FontSize,
-        FontWeight = bold ? FontWeights.Bold : FontWeights.SemiBold,
-        FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"),
-        Effect = new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Opacity = 0.9, Color = Colors.Black },
-    };
-
-    /// <summary>En la esquina elegida del monitor principal, con un margen.</summary>
+    /// <summary>En la esquina (o el centro de un borde) elegida del monitor elegido, con su margen.</summary>
     public void Place()
     {
-        const double margin = 14;
-        var area = SystemParameters.PrimaryScreenWidth;
-        var height = SystemParameters.PrimaryScreenHeight;
-        Left = _profile.Corner.EndsWith("der") ? area - ActualWidth - margin : margin;
-        Top = _profile.Corner.StartsWith("abajo") ? height - ActualHeight - margin - 40 : margin;
+        var p = _profile();
+        var area = MonitorArea(p.Monitor);
+        // El area viene en pixeles; la ventana se ubica en unidades de WPF.
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double left = area.Left / dpi.DpiScaleX, top = area.Top / dpi.DpiScaleY;
+        double width = area.Width / dpi.DpiScaleX, height = area.Height / dpi.DpiScaleY;
+        var corner = p.Corner;
+        Left = corner.EndsWith("der") ? left + width - ActualWidth - p.OffsetX
+            : corner.EndsWith("centro") ? left + (width - ActualWidth) / 2 + p.OffsetX
+            : left + p.OffsetX;
+        Top = corner.StartsWith("abajo") ? top + height - ActualHeight - p.OffsetY : top + p.OffsetY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor, Work;
+        public uint Flags;
+    }
+
+    delegate bool MonitorEnum(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnum callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    /// <summary>Monitores conectados: el principal primero.</summary>
+    public static List<Rect> Monitors()
+    {
+        var list = new List<(Rect Area, bool Primary)>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(m, ref info))
+            {
+                var r = info.Monitor;
+                list.Add((new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), (info.Flags & 1) != 0));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return [.. list.OrderByDescending(m => m.Primary).ThenBy(m => m.Area.Left).Select(m => m.Area)];
+    }
+
+    static Rect MonitorArea(int index)
+    {
+        var all = Monitors();
+        if (all.Count == 0) return new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+        return all[Math.Clamp(index, 0, all.Count - 1)];
     }
 }

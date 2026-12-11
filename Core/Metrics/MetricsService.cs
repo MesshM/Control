@@ -12,7 +12,8 @@ public sealed record MetricsSnapshot(
     double? CpuTctl,
     double[] CpuCcds,
     double RamUsedMb,
-    double RamTotalMb);
+    double RamTotalMb,
+    FrameStats? Frames = null);
 
 /// <summary>Las metricas que se pueden mostrar, por grupo, con su clave en los ajustes.</summary>
 public static class MetricCatalog
@@ -22,6 +23,13 @@ public static class MetricCatalog
     public static readonly Item[] All =
     [
         new("fps", "FPS", "Cuadros por segundo"),
+        new("fps_avg", "FPS", "Promedio (30 s)"),
+        new("fps_low1", "FPS", "1 % bajo"),
+        new("fps_low01", "FPS", "0,1 % bajo"),
+        new("fps_min", "FPS", "Mínimo por segundo"),
+        new("fps_max", "FPS", "Máximo por segundo"),
+        new("frametime", "FPS", "Tiempo de cuadro (ms)"),
+        new("frame_graph", "FPS", "Gráfico de tiempo de cuadro"),
         new("gpu_usage", "GPU", "Uso"),
         new("gpu_temp", "GPU", "Temperatura"),
         new("gpu_hotspot", "GPU", "Punto caliente"),
@@ -54,6 +62,8 @@ public sealed class MetricsService
     CancellationTokenSource? _run;
     CpuCounters? _cpu;
     RyzenTemperature? _temp;
+    FrameTimes? _frames;
+    bool _framesLogged;
     int[][] _coreMap = [];
 
     public event Action<MetricsSnapshot>? Updated;
@@ -100,15 +110,26 @@ public sealed class MetricsService
         {
             _cpu = CpuCounters.Open();
             _temp = SystemIntegration.IsElevated ? RyzenTemperature.Open() : null;
+            _frames = SystemIntegration.IsElevated ? FrameTimes.Start() : null;
             _coreMap = PhysicalCores();
         });
         CpuTemperatureAvailable = _temp is not null;
+        FrameTimesAvailable = _frames is not null;
+        var started = DateTime.UtcNow;
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 var gpu = await _amd.ReadMetricsAsync();
+                _frames?.Track(ForegroundProcess());
                 var snapshot = await Task.Run(() => Read(gpu));
+                if (!_framesLogged && DateTime.UtcNow - started > TimeSpan.FromSeconds(20))
+                {
+                    _framesLogged = true;
+                    DeviceLog.Write(_frames is null
+                        ? $"Cuadros: sin ETW (administrador: {SystemIntegration.IsElevated}); se usan los FPS del driver"
+                        : $"Cuadros (ETW): {_frames.Counts} eventos en 20 s");
+                }
                 Last = snapshot;
                 Updated?.Invoke(snapshot);
                 try { await Task.Delay(Interval, stop); }
@@ -122,6 +143,8 @@ public sealed class MetricsService
             _cpu = null;
             _temp?.Dispose();
             _temp = null;
+            _frames?.Dispose();
+            _frames = null;
         }
     }
 
@@ -138,7 +161,23 @@ public sealed class MetricsService
             : threads;
         var (tctl, ccds) = _temp?.Read() ?? (null, []);
         var (used, ramTotal) = CpuCounters.Memory();
-        return new MetricsSnapshot(gpu, total, cores, tctl, ccds, used, ramTotal);
+        return new MetricsSnapshot(gpu, total, cores, tctl, ccds, used, ramTotal, _frames?.Read());
+    }
+
+    /// <summary>Hay tiempos de cuadro por ETW (1 % bajo, tiempo de cuadro, grafico).</summary>
+    public bool FrameTimesAvailable { get; private set; }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+
+    /// <summary>Proceso de la ventana en primer plano (el juego, si se esta jugando).</summary>
+    public static int ForegroundProcess()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        return pid;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -27,18 +27,29 @@ public partial class OverclockPage : PageBase
         Loaded += async (_, _) =>
         {
             await Amd.BeginMonitorAsync();
+            Amd.EnsureConnected();
             Reload();
         };
         Unloaded += (_, _) => Amd.EndMonitor();
+        Amd.StateChanged += OnAmdChanged;
+        Unloaded += (_, _) => Amd.StateChanged -= OnAmdChanged;
         Reload();
     }
+
+    void OnAmdChanged() => Dispatcher.BeginInvoke(() => { if (!_busy) Reload(); });
 
     public override void Reload()
     {
         Loading = true;
         var info = Amd.Tuning;
         ModesCard.Visibility = info is null ? Visibility.Collapsed : Visibility.Visible;
-        Missing.Visibility = info is null && Amd.Status != "Buscando…" ? Visibility.Visible : Visibility.Collapsed;
+        Missing.Visibility = info is null ? Visibility.Visible : Visibility.Collapsed;
+        var searching = Amd.Status == "Buscando…";
+        MissingTitle.Text = searching ? "Buscando la gráfica…" : "No hay modos de tuning";
+        MissingText.Text = searching
+            ? "Después de reiniciar, el driver de AMD puede tardar un rato en responder. Colmillo sigue intentando solo."
+            : "Hace falta una gráfica AMD y el driver Adrenalin (ADLX).";
+        RetryButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         Modes.Children.Clear();
         if (info is not null)
         {
@@ -72,11 +83,18 @@ public partial class OverclockPage : PageBase
                 GpuTuning.Balanced => "El driver tiene puesto: Equilibrado.",
                 GpuTuning.Rage => "El driver tiene puesto: Rage.",
                 GpuTuning.AutoOverclock => "El driver tiene puesto: overclock automático.",
+                _ when Settings.GpuTuning == GpuTuning.AutoOverclock => "El driver tiene puesto el overclock automático que calculó (lo muestra como un ajuste manual).",
                 _ => "El driver tiene un ajuste manual (por ejemplo, la curva de ventiladores o algo hecho en Adrenalin).",
             };
             ModeHint.Text = All.FirstOrDefault(m => m.Tuning == selected)?.Hint ?? "";
         }
         Loading = false;
+    }
+
+    async void Retry_Click(object sender, RoutedEventArgs e)
+    {
+        await Amd.ConnectAndApplyAsync();
+        Reload();
     }
 
     async void Choose(Mode mode)

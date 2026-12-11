@@ -7,16 +7,26 @@ namespace Colmillo.Core;
 /// sesion por proceso, asi que pasa todo por aca. Al arrancar aplica lo guardado y cierra
 /// ADLX; mientras haya una pagina o el overlay de metricas abierto, la sesion queda abierta
 /// (con contador: se cierra cuando se va el ultimo).
+/// <para>
+/// Tras reiniciar, el servicio de ADLX del driver (AMDADLXServ) arranca despues que
+/// Colmillo y a veces tarda minutos: la busqueda se reintenta hasta ~4 min, y cualquier
+/// pagina o el overlay que abra ADLX con exito marca la grafica como encontrada.
+/// </para>
 /// </summary>
 public sealed class AmdService
 {
-    static readonly TimeSpan[] SearchRetries = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)];
+    static readonly TimeSpan[] SearchRetries =
+    [
+        TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(90),
+    ];
 
     readonly AppSettings _settings;
     readonly SemaphoreSlim _io = new(1, 1);
     AmdGpu? _session;
     int _users;
     bool _searching = true;
+    int _connecting;
 
     public bool Available { get; private set; }
     public string Name { get; private set; } = "";
@@ -40,17 +50,37 @@ public sealed class AmdService
 
     public Task ConnectAndApplyAsync() => Task.Run(async () =>
     {
-        _searching = true;
-        await Connect();
-        foreach (var wait in SearchRetries)
+        // Una busqueda a la vez: la del arranque puede seguir corriendo cuando se abre la pagina.
+        if (Interlocked.Exchange(ref _connecting, 1) == 1) return;
+        try
         {
-            if (Available) break;
-            await Task.Delay(wait);
+            _searching = true;
+            StateChanged?.Invoke();
             await Connect();
+            foreach (var wait in SearchRetries)
+            {
+                if (Available) break;
+                await Task.Delay(wait);
+                await Connect();
+            }
+            _searching = false;
+            DeviceLog.Write(Available ? $"Gráfica (ADLX): {Name}" : "Gráfica (ADLX): no se encontró tras reintentar");
+            StateChanged?.Invoke();
         }
-        _searching = false;
-        StateChanged?.Invoke();
+        finally
+        {
+            Volatile.Write(ref _connecting, 0);
+        }
     });
+
+    /// <summary>
+    /// Si la grafica no quedo encontrada (driver lento al iniciar Windows), vuelve a buscarla.
+    /// Lo llaman las paginas al abrirse.
+    /// </summary>
+    public void EnsureConnected()
+    {
+        if (!Available || Curve is null || Tuning is null) _ = ConnectAndApplyAsync();
+    }
 
     async Task Connect()
     {
@@ -74,8 +104,12 @@ public sealed class AmdService
             }
             Tuning = fans.ReadTuning();
             // El perfil guardado se reaplica solo si el driver tiene otro (el overclock
-            // automatico tarda: no se repite si ya esta puesto).
-            if (_settings.GpuTuning != GpuTuning.Unknown && Tuning.Current != _settings.GpuTuning)
+            // automatico tarda: no se repite si ya esta puesto). El driver no informa el
+            // overclock automatico como actual: queda como un ajuste manual (Unknown). Si se
+            // eligio ese y hay un ajuste manual, se da por puesto; antes se recalculaba en cada
+            // arranque.
+            var autoInPlace = _settings.GpuTuning == GpuTuning.AutoOverclock && Tuning.Current == GpuTuning.Unknown;
+            if (_settings.GpuTuning != GpuTuning.Unknown && Tuning.Current != _settings.GpuTuning && !autoInPlace)
             {
                 SetTuning(fans, _settings.GpuTuning);
             }
@@ -131,6 +165,12 @@ public sealed class AmdService
         {
             _users++;
             _session ??= AmdGpu.Open();
+            if (_session is not null && !Available)
+            {
+                // La busqueda del arranque se rindio pero el driver ya responde.
+                Available = true;
+                _ = ConnectAndApplyAsync();
+            }
         }
         finally
         {
@@ -162,6 +202,13 @@ public sealed class AmdService
 
     public Task<GpuMetrics?> ReadMetricsAsync() => Use(gpu => gpu.ReadMetrics());
 
+    void SetAvailable(bool available)
+    {
+        if (Available == available) return;
+        Available = available;
+        StateChanged?.Invoke();
+    }
+
     async Task<T?> Use<T>(Func<AmdGpu, T> action)
     {
         // Nada de esto vuelve al hilo de UI: el semaforo se suelta en el pool.
@@ -170,11 +217,16 @@ public sealed class AmdService
         {
             return await Task.Run(() =>
             {
-                if (_session is not null) return action(_session);
+                // Una pagina pudo abrir la sesion antes de que el driver estuviera listo: se
+                // reintenta aca, y si abre, la grafica queda encontrada.
+                if (_session is null && _users > 0) _session = AmdGpu.Open();
+                if (_session is not null)
+                {
+                    SetAvailable(true);
+                    return action(_session);
+                }
                 using var fans = AmdGpu.Open();
-                var was = Available;
-                Available = fans is not null;
-                if (was != Available) StateChanged?.Invoke();
+                SetAvailable(fans is not null);
                 return fans is null ? default : action(fans);
             }).ConfigureAwait(false);
         }
