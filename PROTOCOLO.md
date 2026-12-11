@@ -1,4 +1,10 @@
-# Protocolo del Razer Cobra (USB, VID 0x1532 PID 0x00A3)
+# Protocolos (Control)
+
+Cómo habla Control con cada dispositivo y de dónde salió. Las secciones de Razer, Kingston,
+Gigabyte, AMD y Logitech vienen de Control (C#) y siguen valiendo en la versión en Rust; al
+final están las de la reescritura.
+
+# Razer Cobra (USB, VID 0x1532 PID 0x00A3)
 
 Sacado por ingenieria inversa de Razer Synapse 4 (`RazerAppEngine 4.0.896`).
 Synapse no trae la logica del dispositivo en su `app.asar`: la descarga de
@@ -104,13 +110,13 @@ parametros. Los efectos de Chroma Studio son cuadros enviados desde el PC:
 con region 0 y 4, modo normal y driver, perfil 0 y 1, `0F:10` (Force Chroma Ctrl) y
 brillo del perfil 0. Tampoco se ve un estatico en el perfil 0: el LED solo muestra el
 perfil activo (1), que se guarda en la memoria del mouse, y animarlo escribiendo ahi 20
-veces por segundo podria desgastarla. Por eso Colmillo no anima el mouse por software.
+veces por segundo podria desgastarla. Por eso Control no anima el mouse por software.
 
 ## Color de los LED
 
 Synapse no corrige el color en su codigo. Los LED son lineales y un color de pantalla
 viene con gamma sRGB: mandado tal cual, el 20 % de verde y azul de `#FF3B30` se ve
-fuerte y el rojo sale fucsia. Colmillo convierte sRGB a lineal antes de enviarlo.
+fuerte y el rojo sale fucsia. Control convierte sRGB a lineal antes de enviarlo.
 
 ## Por que Windows instala Synapse solo
 
@@ -122,14 +128,14 @@ Synapse. `scripts/instalar.ps1 -BloquearSynapse` corta ese camino.
 ## RAM: Kingston FURY Beast DDR4 RGB (SMBus)
 
 El SMBus de la placa (AMD, compatible PIIX4, base `0xB00`) solo se alcanza desde el kernel.
-Colmillo usa **PawnIO** (driver firmado y de codigo abierto) con su modulo
+Control usa **PawnIO** (driver firmado y de codigo abierto) con su modulo
 `SmbusPIIX4.bin`, que viene incrustado en el ejecutable (LGPL-2.1). PawnIO solo atiende a
 procesos con privilegios de administrador. Toda transferencia toma el mutex global
 `Global\Access_SMBUS.HTP.Method`, el mismo que usan OpenRGB, HWiNFO e iCUE.
 
 Direcciones en esta PC (escaneo de solo lectura):
 
-| Direccion | Que es | Colmillo |
+| Direccion | Que es | Control |
 |---|---|---|
 | `0x52`, `0x53` | SPD de cada modulo (configuracion de fabrica) | solo lee (tipo, fabricante, numero de parte) |
 | `0x36`, `0x37` | Cambio de pagina del SPD de DDR4 | "send byte" para leer la pagina 1 y volver a la 0 |
@@ -147,7 +153,7 @@ El modelo (`0x06`) daba `0x23` (Beast DDR4) o `0x21` (Beast blanco), pero desde 
 CTRL actualizo los modulos (su servicio los llama `KingstonFury_Beast_Refresh`) devuelve
 `0x00`, abierto o cerrado. El resto de los registros sigue igual. Con solo ese chequeo la RAM
 "dejaba de reconocerse" y quedaba apagada. MSI Center y FURY CTRL identifican el modulo por
-el SPD, y Colmillo hace lo mismo: un controlador en SPD + 8 cuenta si da el modelo o si su
+el SPD, y Control hace lo mismo: un controlador en SPD + 8 cuenta si da el modelo o si su
 SPD es DDR4 (byte 2 = `0x0C`) de Kingston (pagina 1, bytes 320-321 = `01 98`). En esta PC:
 `KF3200C16D4/32GX`. La pagina del SPD siempre vuelve a 0.
 
@@ -158,11 +164,11 @@ Sacada de `KingstonDDR5_Change` en `MSI Center\Mystic Light\Lib\MBAPI_x86.dll`
 pone "Kingston Fury Beast DDR5 RGB" aunque el modulo sea DDR4):
 
 1. Toma `Global\Access_SMBUS.HTP.Method` (espera hasta 1 s) y **lo retiene toda la
-   secuencia**. Antes Colmillo lo tomaba por transferencia, y el servicio de Kingston o
+   secuencia**. Antes Control lo tomaba por transferencia, y el servicio de Kingston o
    Mystic Light podian escribir entre el "abrir" y el "aplicar".
 2. `08=53` en todos, 55 ms.
 3. Si hay mas de un modulo: `0B = n - i - 1` en el modulo i (el primero recibe el indice
-   mas alto). Colmillo ponia `0B=0` en todos: cada uno se creia el primero y los efectos
+   mas alto). Control ponia `0B=0` en todos: cada uno se creia el primero y los efectos
    animados se desfasaban (una barra respiraba antes o mas fuerte que la otra).
 4. `08=44`, 30 ms.
 5. `08=53`, 55 ms; registros del efecto con 5 ms entre cada uno (todos los modulos seguidos);
@@ -180,14 +186,14 @@ Valores de MSI por efecto (el indice es el de su lista de estilos):
 | 9 llama | `09=09 0C=01 0E=40 20=50 0D=00` |
 | 10 espectro | `09=01 0C=01 0E=40 20=50 0D=04` |
 
-Los tiempos del dinamico son de 16 bits (alto, bajo); Colmillo mandaba `ms >> 8` y un 1
+Los tiempos del dinamico son de 16 bits (alto, bajo); Control mandaba `ms >> 8` y un 1
 fijo en el byte bajo. El minimo de la respiracion (`1D`) es 1, no 0. MSI fija el brillo en
-80 (`20=50`); Colmillo manda el del slider.
+80 (`20=50`); Control manda el del slider.
 
 ### Modulo que deja de responder
 
 Con el espectro y Mystic Light (`LEDKeeper2.exe`, lo lanza una tarea de MSI al iniciar
-sesion) escribiendo a la vez, `0x5B` dejo de confirmar (NACK) y Colmillo siguio solo con
+sesion) escribiendo a la vez, `0x5B` dejo de confirmar (NACK) y Control siguio solo con
 `0x5A`: una barra quedaba congelada en un color. Ahora se recuerda cuantos modulos habia y,
 si falta uno, se vuelve a buscar a los 2, 5, 15 y 60 s. Tras reiniciar la PC los dos vuelven
 a dar el modelo (`0x06 = 0x23`): el `0x00` de antes era el mismo estado trabado.
@@ -204,9 +210,9 @@ hay velocidad: RAM y grafica van a la mas lenta.
 
 `FURYController_Service` (`Program Files (x86)\Kingston Fury\FuryCTRL_SDK`, lo instala FURY
 CTRL o MSI Center) arranca con Windows, reaplica su efecto ("Keep LED effect") y escribe el
-bus con su propio driver (NTIOLib). Usa el mismo mutex, pero por transferencia. Colmillo
+bus con su propio driver (NTIOLib). Usa el mismo mutex, pero por transferencia. Control
 lo detiene al iniciar (ajuste "Detener el servicio de Kingston FURY al iniciar"); no lo
-deshabilita. PawnIO arranca a demanda: si nadie lo inicio, Colmillo (elevado) lo inicia.
+deshabilita. PawnIO arranca a demanda: si nadie lo inicio, Control (elevado) lo inicia.
 
 | Registro | Uso |
 |---|---|
@@ -246,7 +252,7 @@ de modelos anteriores (y de OpenRGB) sino un controlador nuevo:
 `LedControlEx.SettingApply` de `ucVga.dll`, `18` → leer `17` → `12` es solo la rama
 `_IsAppClose`: lo que hace GCC **al cerrarse**, para que la tarjeta vuelva a su efecto
 guardado (si `17` dice que el firmware no lo hace solo, GCC lo manda con `12`). Un cambio
-normal desde GCC es **solo `12`** (y `12` + `13` al guardar). Colmillo mandaba `18` y 200 ms
+normal desde GCC es **solo `12`** (y `12` + `13` al guardar). Control mandaba `18` y 200 ms
 despues `12`: la tarjeta volvia a lo guardado y pisaba el cambio, asi que la luz "no
 respondia" aunque ADL devolviera 0 en todo. GCC solo usa estos 7 comandos (`10`-`13`,
 `16`-`18`). `17` en esta tarjeta no se puede leer (`r17=-1`, y la escritura siguiente de la
@@ -265,7 +271,7 @@ Efectos (`12`, byte 2) en ids del **firmware**, que no son los de la interfaz de
 | 4 doble destello | 3 |
 | 5 ciclo de colores | 7 |
 
-Colmillo mandaba los de la interfaz (destello, doble destello y ciclo salian cambiados).
+Control mandaba los de la interfaz (destello, doble destello y ciclo salian cambiados).
 Velocidad y brillo van de 0 a 10. Apagado manda el color en cero.
 Gigabyte espera 120 ms tras cada escritura y 200 ms tras cada lectura.
 
@@ -274,7 +280,7 @@ busca la pantalla LCD de las AORUS en `0x76` y `0x61` y, si no contesta (esta ta
 tiene), no hace nada mas.
 
 El controlador responde **una sola lectura** por sesion de ADL: la segunda falla (y la
-escritura siguiente tambien) hasta crear otra sesion. Por eso Colmillo lee solo el modelo
+escritura siguiente tambien) hasta crear otra sesion. Por eso Control lee solo el modelo
 para detectarla, y abre y cierra ADL en cada uso; los registros de Gigabyte Control
 Center muestran el mismo `GetModelSSID ReadData fail`.
 
@@ -290,7 +296,7 @@ Gigabyte publica sus modulos en
 ### Deteccion de la grafica
 
 La primera transferencia por ADL a veces falla (justo al iniciar sesion, o la lectura que
-toca en el turno "malo" del controlador). Colmillo buscaba una sola vez y quedaba "no
+toca en el turno "malo" del controlador). Control buscaba una sola vez y quedaba "no
 encontrada" hasta reiniciarlo: parecia que hacia falta abrir RGB Fusion, pero no. Probado con
 Gigabyte Control Center cerrado: responde en el adaptador 0 (y en el 3, la misma tarjeta).
 Ahora reintenta a 1, 3, 5, 10, 20 y 30 s, y vuelve a buscar al salir de suspension.
@@ -298,7 +304,7 @@ Ahora reintenta a 1, 3, 5, 10, 20 y 30 s, y vuelve a buscar al salir de suspensi
 **Adaptador equivocado (v0.7).** La tarjeta aparece como cinco adaptadores de ADL (uno por
 salida, mismo `SUBSYS_24291458`). Tras una lectura que falla, el controlador **rechaza toda
 escritura por ~0,6 s**, aun desde otra sesion (probado con sesiones nuevas cada 280 ms:
-`w=0 r=-1`, `w=-1`, `w=-1`, `w=0 r=0`). Colmillo probaba todos los adaptadores seguidos en una
+`w=0 r=-1`, `w=-1`, `w=-1`, `w=0 r=0`). Control probaba todos los adaptadores seguidos en una
 sola sesion: podia quedarse con una respuesta basura. Ahora: solo adaptadores con SUBSYS
 `....1458` (activos primero), una sesion por adaptador, 700 ms de espera tras cada fallo, y el
 modelo tiene que ser el SSID (`24 29`). Con esa separacion el modelo contesta siempre.
@@ -308,7 +314,7 @@ Tras `18` se esperan 200 ms (como GCC; con 80 ms el `12` a veces se ignoraba).
 ## Ventiladores de la grafica (ADLX)
 
 En RDNA 4 el Overdrive8 de ADL responde `ADL_ERR_NOT_SUPPORTED` (-9). Adrenalin usa
-**ADLX** (`amdadlx64.dll`, viene con el driver). Es C++ con tablas virtuales; Colmillo las
+**ADLX** (`amdadlx64.dll`, viene con el driver). Es C++ con tablas virtuales; Control las
 llama por indice, sacado de los encabezados del SDK (GPUOpen-LibrariesAndSDKs/ADLX,
 `SDK/Include`). No necesita administrador.
 
@@ -334,11 +340,11 @@ base: `QueryInterface(L"IADLXGPUAutoTuning")` / `L"IADLXGPUPresetTuning"`).
 
 - `IADLXGPUAutoTuning`: 3-5 `IsSupported` (undervolt, OC GPU, OC VRAM), 6-8 `IsCurrent`,
   9-11 `Start*` con un listener (`IADLXGPUAutoTuningCompleteListener`: tabla con un solo
-  metodo, `OnGPUAutoTuningComplete`). Colmillo lo arma en memoria nativa.
+  metodo, `OnGPUAutoTuningComplete`). Control lo arma en memoria nativa.
 - `IADLXGPUPresetTuning`: 3-7 `IsSupported`, 8-12 `IsCurrent`, 13-17 `Set` (PowerSaver,
   Quiet, Balanced, Turbo, Rage).
 - `ADLX_RESET_NEEDED` (18): hay que llamar `ResetToFactory` (5), que borra tambien la curva
-  de ventiladores; Colmillo la repone.
+  de ventiladores; Control la repone.
 
 RX 9060 XT: overclock automatico de GPU (no de VRAM ni undervolt) y Quiet / Balanced / Rage.
 Son los modos que ofrece Gigabyte Control Center para esta tarjeta.
@@ -360,7 +366,7 @@ Son los modos que ofrece Gigabyte Control Center para esta tarjeta.
 
 ## ADLX: busqueda tras reiniciar (v0.7)
 
-`AMDADLXServ` arranca despues que Colmillo: `ADLXInitialize` o `IsSupportedManualFanTuning`
+`AMDADLXServ` arranca despues que Control: `ADLXInitialize` o `IsSupportedManualFanTuning`
 fallan un rato. Antes, si la busqueda (2, 5 y 15 s) se rendia, la pagina abria ADLX pero
 `Available`/curva/tuning nunca se actualizaban con la sesion abierta: "no encuentra ninguna
 grafica" hasta suspender. Ahora reintenta hasta ~4 min y cualquier uso exitoso de la sesion
@@ -368,7 +374,7 @@ marca la grafica como encontrada y la reconecta.
 
 ## Tiempos de cuadro (ETW)
 
-Como PresentMon: sesion de tiempo real `Colmillo-Cuadros` (necesita administrador) con
+Como PresentMon: sesion de tiempo real `Control-Cuadros` (necesita administrador) con
 Microsoft-Windows-DXGI (`CA11C036-...`, keywords `0x8000000000000002`, evento 42
 Present_Start), Microsoft-Windows-D3D9 (`783ACA0A-...`, evento 1) y Microsoft-Windows-DxgKrnl
 (`802EC45A-...`, keywords Base|Present `0x8000001`, nivel 4; eventos 184 Present_Info,
@@ -401,7 +407,7 @@ entrada 35).
   Los otros bits son del firmware: `0x80` con el audio parado (asi en la captura, por eso
   parecia `0x81` fijo) y `0x92` sonando. Escribir `0x81` fijo borraba `0x12` y **cortaba el
   audio** hasta cambiar de dispositivo en Windows (corregido despues de v0.7).
-- EEPROM `0x3F3C + 8*banda`: lo que guardo G HUB (frecuencia u16, Q y ganancia s8.8). Colmillo
+- EEPROM `0x3F3C + 8*banda`: lo que guardo G HUB (frecuencia u16, Q y ganancia s8.8). Control
   lo adopta la primera vez y no escribe la EEPROM.
 
 El G432 **no tiene sidetone**: su topologia USB (IDeviceTopology) es ADC-Mute-Volume-AGC hacia
@@ -423,4 +429,98 @@ Desinstalar. Antes de ejecutar: WinVerifyTrust y firmante "Advanced Micro Device
 ## Macros
 
 Los **macros no se pueden guardar en el Cobra** (`macroGroup: false` en la config de
-Synapse). Colmillo los ejecuta por software con un hook de bajo nivel.
+Synapse). Control los ejecuta por software con un hook de bajo nivel.
+
+
+---
+
+# Reescritura en Rust (Control 1.0)
+
+## MSI Afterburner y RivaTuner: de dónde salen las métricas
+
+Analizado con Ghidra (el motor de REA; REA en Windows solo acepta binarios de 64 bits que no
+sean DLL, así que los de 32 bits de Afterburner se decompilaron con Ghidra headless directo).
+
+`RTHAL.dll` (`CHAL`):
+
+| Métrica | Cómo | Control |
+|---|---|---|
+| Uso de CPU por hilo | `NtQuerySystemInformation(42 = SystemProcessorIdleInformation)`, como mucho cada 100 ms: `100 − Δidle(100 ns) × 0,01 / Δt(ms)`, recortado a 0..100. Total = promedio | igual (`cpu.rs`). Colmillo usaba el contador PDH `% Processor Utility` (el del Administrador de tareas), que da otro número |
+| Reloj (AMD Zen) | MSR `0xC0010293` en cada núcleo (afinidad fija): Zen 1-4 `FID × 200 / DFS` (bits 7:0 y 13:8), Zen 5 `(bits 11:0) × 5` | igual, por `ioctl_read_msr` del módulo `AMDFamily17` de PawnIO. Sin administrador, PDH |
+| Temperatura | SMN `0x59800` (Tctl), con correcciones: 2700X −10, 1800X/1700X/1600X −20, Threadripper 19xx/29xx −27 | igual (Colmillo no tenía las correcciones) |
+| Consumo del paquete | MSR `0xC001029B` (energía) × unidad de `0xC0010299` / Δt, cada 100 ms | igual (nuevo) |
+| RAM | `GlobalMemoryStatusEx` (total − libre) | igual |
+| Gráfica | ADL (`CHALImplementationATIADL`) | ADLX, la API nueva que usa Adrenalin |
+
+Los FPS los da RivaTuner (`RTSSSharedMemoryV2`, que Afterburner lee). RTSS engancha el juego
+(`RTSSHooks64.dll`); sus cuentas, de su binario y de su ayuda (`Help\Properties\General`):
+
+- FPS actual: `1000 × cuadros / (t1 − t0)` en el intervalo `FramerateAveragingInterval` (1000 ms).
+- 1 % y 0,1 % bajo: FPS de un único tiempo de cuadro, el del borde P99 / P99.9 de los tiempos
+  ordenados (`PercentileCalc = 0`, lineal), con buffer ilimitado o móvil (`PercentileBuffer`).
+
+Control no inyecta nada: lee los mismos "Present" por ETW, como PresentMon (que RTSS también
+acepta como fuente), y aplica esas cuentas (`frametimes.rs`, con prueba). El intervalo se
+ajusta en Métricas.
+
+## ADLX: ajuste manual (como Adrenalin)
+
+`IADLXGPUTuningServices`: 4 `IsAtFactory`, 5 `ResetToFactory`, 6-11 `IsSupported*` (Auto,
+Preset, ManualGFX, ManualVRAM, ManualFan, ManualPower), 12-17 `Get*` (devuelven la base:
+`QueryInterface` al nombre).
+
+| Interfaz | Índices |
+|---|---|
+| `IADLXManualGraphicsTuning2(_1)` | 3/4/5 mín. (rango/leer/poner), 6/7/8 máx., 9/10/11 voltaje; `_1`: 12-14 de fábrica |
+| `IADLXManualVRAMTuning2(_1)` | 3 `IsSupportedMemoryTiming`, 4 lista, 5/6 tiempos, 7/8/9 VRAM máx.; `_1`: 10 de fábrica |
+| `IADLXManualPowerTuning(1)` | 3/4/5 límite, 6 `IsSupportedTDC`, 7/8/9 TDC; `1`: 10/11 de fábrica |
+| `IADLXGPUAutoTuning` | 3/4/5 `IsSupported` (undervolt, OC GPU, OC VRAM), 6/7/8 `IsCurrent`, 9/10/11 `Start*` |
+| `IADLXGPUMetrics` | 4 uso, 5 reloj, 6 VRAM, 7 temp., 8 punto caliente, 9 potencia, 10 placa, 11 RPM, 12 VRAM MB, 13 voltaje |
+
+RX 9060 XT (probado aplicando y releyendo en otra sesión): frecuencia máxima como
+**desplazamiento** −500…+1000 MHz, voltaje −200…0 mV, VRAM 2518–3000 MHz (paso 2), tiempos
+de memoria normal/rápido, potencia −30…+10 %, sin TDC. Silencioso baja la potencia a −5 %.
+El overclock automático da +105 MHz y +6 % y tarda unos segundos.
+
+**El driver no deja combinar un perfil (o el overclock automático) con una curva propia de
+ventilador.** Poner la curva vuelve el ajuste a 0 y el perfil a "manual"; poner un perfil o
+el OC automático vuelve la curva a la de fábrica (aunque no pida `ADLX_RESET_NEEDED`).
+Colmillo aplicaba la curva al iniciar y daba el OC por puesto: en la práctica quedaba la curva
+**sin** overclock. Control aplica el perfil, copia sus valores, pone la curva y los repone como
+ajuste manual (ajuste `GpuTuningOrigin` = de qué perfil salieron). Igual al cambiar la curva.
+
+## Audífonos: volumen del micrófono
+
+Desde el conector del adaptador, el volumen de salida está hacia atrás
+(`EnumPartsIncoming`) y el de captura hacia adelante (`EnumPartsOutgoing`). Colmillo solo
+buscaba hacia atrás y nunca encontraba el del micrófono.
+
+## Kingston FURY CTRL (paridad)
+
+`FuryControllerService.exe` (.NET) inspeccionado con REA (`inspect-managed-members`): los
+efectos son clases `ddr5_*` (también para DDR4, como MSI): static, breath, dynamic_color,
+flame, rainbow 1-3, comet (+ rain, firework, racing), running (+ slide, cross, snake), aurora,
+starry_sky, count_down, ecg, electric_current y fury, por `SetKingstonFuryDDR5Style`. Control
+tiene los de MSI Center (estático, respiración, espectro, arcoíris, dinámico, cometa, llama,
+crepúsculo). **Pendiente**: los números de estilo y registros de los demás están como
+constantes en el IL; REA da metadatos y llamadas pero no el IL, y hace falta un decompilador
+(ILSpy) para sacarlos sin adivinar.
+
+## Razer Synapse (paridad)
+
+La configuración del Cobra en la caché de Synapse menciona `smartTracking`, `liftOffDistance`,
+`landingDistance` e `isAsymmetric` (distancia de despegue). Está compilada a bytecode de V8 y
+no hay protocolo documentado: **pendiente** de captura del tráfico USB con Synapse.
+
+## Despliegue
+
+- Una sola copia en `%LOCALAPPDATA%\Programs\Control\Control.exe`; tareas "Control" (al
+  iniciar sesión, `--bandeja`) y "Control Abrir" (sin disparador): ambas `HighestAvailable`.
+- `--instalar` (o arrancar desde la carpeta de Colmillo, como hace su tarea vieja) copia el
+  ejecutable, cierra Colmillo con `Colmillo.Cerrar`, borra sus tareas y crea las de Control.
+- Mensajes registrados que acepta la ventana de la bandeja aunque venga de un proceso sin
+  elevar: `Control.Mostrar`, `Control.Cerrar`, `Control.Probar` (corre `--probar` elevado
+  con los argumentos de `%USERPROFILE%\.control-prueba\prueba.txt`).
+- `--probar gpu|cpu|fps|ram|mouse|audifonos|luzgpu|overlay`: diagnóstico por consola.
+- eframe siempre muestra la ventana tras el primer cuadro: con `--bandeja` nace fuera de la
+  pantalla y se esconde en el primer cuadro.
