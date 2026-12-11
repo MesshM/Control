@@ -12,10 +12,13 @@ Colmillo (C#/WPF, último código en la etiqueta `csharp-v0.7.0`).
 ## Qué hace
 
 - **Iluminación**: mouse, RAM y gráfica todos juntos (arrancan el efecto en el mismo
-  instante) o por separado. RAM: estático, respiración, espectro, arcoíris, dinámico, cometa,
-  llama y crepúsculo, con paleta propia. Gráfica: estático, respiración, destello, doble
+  instante) o por separado. RAM: los 20 efectos de MSI Center y FURY CTRL (estático, respiración,
+  espectro, arcoíris, onda, dinámico, cometa, llama, crepúsculo, latido, corriente eléctrica,
+  cuenta regresiva, Fury, recorrido, deslizar, cruz, serpiente, lluvia y fuegos artificiales),
+  con paleta propia y color de fondo. Gráfica: estático, respiración, destello, doble
   destello y ciclo. Detecta y cierra lo que pisa la luz (Synapse, FURY CTRL, Mystic Light, GCC).
-- **Mouse**: hasta 5 etapas de DPI, sondeo 125/500/1000 Hz, botones (capa normal y
+- **Mouse**: hasta 5 etapas de DPI, sondeo 125/500/1000 Hz, distancia de despegue (como la Calibración de Synapse),
+  botones (capa normal y
   Hypershift: teclas, multimedia, DPI, doble clic, turbo, macros y abrir programas), macros
   (grabador de teclado y clics, 4 modos) y puntero de Windows (velocidad, precisión, rueda,
   doble clic, tamaño, estela, esquemas). Aviso en pantalla al apretar el botón de DPI.
@@ -73,6 +76,4 @@ Los protocolos y de dónde salió cada uno están en [PROTOCOLO.md](PROTOCOLO.md
 ## Limitaciones
 
 - Solo el Cobra cableado, la RX 9060 XT de Gigabyte (luz) y gráficas AMD con ADLX.
-- Faltan los efectos extra de RAM de FURY CTRL y la distancia de despegue de Synapse
-  (pendientes de ingeniería inversa, ver PROTOCOLO.md).
 - El overlay no se ve en pantalla completa exclusiva de DX9/DX11 antiguos.

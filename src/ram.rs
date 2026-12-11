@@ -77,6 +77,15 @@ impl Fury {
         sleep_ms(55);
     }
 
+    /// Fondo (registros 0x23-0x25). FURY CTRL lo manda en decimas si algun canal pasa de 26.
+    fn background(&mut self, bus: &Smbus, c: Rgb) {
+        let c = c.to_led();
+        let (r, g, b) = if c.r > 26 || c.g > 26 || c.b > 26 { (c.r / 10, c.g / 10, c.b / 10) } else { (c.r, c.g, c.b) };
+        self.all(bus, 0x23, r);
+        self.all(bus, 0x24, g);
+        self.all(bus, 0x25, b);
+    }
+
     fn colors(&mut self, bus: &Smbus, colors: &[Rgb]) {
         self.all(bus, 0x30, colors.len() as u8);
         for (i, c) in colors.iter().enumerate() {
@@ -100,6 +109,7 @@ impl Fury {
         two_colors: bool,
         palette: Option<&[Rgb]>,
         breath_step: Option<i32>,
+        background: Rgb,
         start: &mut SyncPoint,
     ) {
         // Todo el cambio con el bus tomado.
@@ -120,9 +130,11 @@ impl Fury {
         // Preambulo: cada modulo recibe su posicion en la cadena (el primero, la mas alta).
         self.open(bus);
         let n = self.addresses.len();
+        let no_roles = matches!(effect, RamEffect::Rain | RamEffect::Firework);
         if n > 1 {
             for i in 0..n {
-                if !bus.write_byte(self.addresses[i], REG_INDEX, (n - i - 1) as u8) {
+                let role = if no_roles { 0 } else { (n - i - 1) as u8 };
+                if !bus.write_byte(self.addresses[i], REG_INDEX, role) {
                     self.lost = true;
                 }
             }
@@ -140,6 +152,13 @@ impl Fury {
             RamEffect::Comet => 0x06,
             RamEffect::Flame => 0x09,
             RamEffect::Twilight => 0x0A,
+            RamEffect::Wave => 0x11,
+            RamEffect::Ecg => 0x02,
+            RamEffect::ElectricCurrent => 0x07,
+            RamEffect::CountDown => 0x08,
+            RamEffect::Fury => 0x0B,
+            RamEffect::Running | RamEffect::Slide | RamEffect::Cross | RamEffect::Snake => 0x05,
+            RamEffect::Rain | RamEffect::Firework => 0x06,
             RamEffect::Off => 0x00,
         };
         self.all(bus, REG_MODE, mode);
@@ -199,6 +218,71 @@ impl Fury {
                 self.all(bus, REG_SPEED, [64, 58, 52, 46, 40][speed]);
                 self.all(bus, REG_DELAY, 0);
             }
+            RamEffect::Wave => {
+                self.all(bus, REG_DIRECTION, 1);
+                self.all(bus, REG_DELAY, 2);
+                self.all(bus, REG_SPEED, scale(40, speed));
+            }
+            RamEffect::Ecg | RamEffect::ElectricCurrent | RamEffect::CountDown | RamEffect::Fury => {
+                // Valores de FURY CTRL (ddr5_*_mode): retardo, velocidad (de su rango) y un color.
+                let (ir, sp) = match effect {
+                    RamEffect::Ecg => (3, ranged(0.0, 10.0, speed)),
+                    RamEffect::ElectricCurrent => (0, ranged(5.0, 18.0, speed)),
+                    RamEffect::CountDown => (0, ranged(20.0, 76.0, speed)),
+                    _ => (0, scale(76, speed)),
+                };
+                self.all(bus, REG_DIRECTION, 1);
+                self.all(bus, REG_DELAY, ir);
+                self.all(bus, REG_SPEED, sp);
+                self.background(bus, background);
+                let l = list.clone().unwrap_or(vec![c1]);
+                self.colors(bus, &l);
+            }
+            RamEffect::Running | RamEffect::Slide | RamEffect::Cross | RamEffect::Snake => {
+                // (direccion, retardo, velocidad, LED encendidos) de ddr5_running_mode.
+                let (dir, ir, sp, leds) = match effect {
+                    RamEffect::Running => (None, 0, 21, 12),
+                    RamEffect::Slide => (Some(2), 3, 8, 4),
+                    RamEffect::Cross => (None, 0, 8, 3),
+                    _ => (None, 12, 40, 12),
+                };
+                let alternate = matches!(effect, RamEffect::Cross | RamEffect::Snake);
+                for (i, &a) in self.addresses.clone().iter().enumerate() {
+                    // Cruz y serpiente alternan el sentido de un modulo al siguiente.
+                    let d = dir.unwrap_or(if alternate { [1, 2][i % 2] } else { 1 });
+                    if !bus.write_byte(a, REG_DIRECTION, d) {
+                        self.lost = true;
+                    }
+                }
+                sleep_ms(5);
+                self.all(bus, REG_DELAY, ir);
+                self.all(bus, REG_SPEED, scale(sp, speed));
+                self.all(bus, 0x26, leds);
+                self.background(bus, background);
+                let l = list.clone().unwrap_or(vec![c1, c2]);
+                self.colors(bus, &l);
+            }
+            RamEffect::Rain | RamEffect::Firework => {
+                // Cada modulo con un desfase de velocidad, para que no caigan juntos.
+                let (dir, base, lo, hi, offsets, leds) = if effect == RamEffect::Rain {
+                    (2, 8, 8.0, 28.0, [11u8, 0, 15, 9], 3)
+                } else {
+                    (1, 33, 33.0, 83.0, [15u8, 0, 19, 4], 7)
+                };
+                let _ = base;
+                self.all(bus, REG_DIRECTION, dir);
+                self.all(bus, REG_DELAY, 0);
+                let sp = ranged(lo, hi, speed);
+                for (i, &a) in self.addresses.clone().iter().enumerate() {
+                    if !bus.write_byte(a, REG_SPEED, sp.saturating_add(offsets[i % 4])) {
+                        self.lost = true;
+                    }
+                }
+                sleep_ms(5);
+                self.all(bus, 0x26, leds);
+                let l = list.clone().unwrap_or(vec![c1, c2]);
+                self.colors(bus, &l);
+            }
             RamEffect::Twilight => {
                 self.all(bus, REG_DELAY, 0);
                 self.all(bus, REG_SPEED, [128, 96, 64, 40, 20][speed]);
@@ -211,6 +295,18 @@ impl Fury {
         self.all(bus, REG_APPLY, END);
         sleep_ms(50);
     }
+}
+
+/// Velocidad 1..5 (lento..rapido) dentro del rango de FURY CTRL: el valor alto es el lento.
+fn ranged(min: f64, max: f64, speed: usize) -> u8 {
+    let p = speed as f64 * 25.0;
+    (min + (max - min) * (100.0 - p) / 100.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// Velocidad 1..5 alrededor del valor de fabrica de FURY CTRL (la 3, la del medio).
+fn scale(default: u32, speed: usize) -> u8 {
+    let f = [3.0, 1.8, 1.0, 0.6, 0.35][speed];
+    (default as f64 * f).round().clamp(1.0, 255.0) as u8
 }
 
 /// Numero de parte si el modulo del SPD es un DDR4 de Kingston.
@@ -449,6 +545,7 @@ fn apply_profile(s: &crate::settings::AppSettings, bus: &Smbus, ram: &mut Fury, 
         p.two_colors,
         palette.as_deref(),
         together.then_some(s.sync_breath_step),
+        p.background,
         start,
     );
 }

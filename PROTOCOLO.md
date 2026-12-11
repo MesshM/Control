@@ -495,22 +495,71 @@ Desde el conector del adaptador, el volumen de salida está hacia atrás
 (`EnumPartsIncoming`) y el de captura hacia adelante (`EnumPartsOutgoing`). Colmillo solo
 buscaba hacia atrás y nunca encontraba el del micrófono.
 
-## Kingston FURY CTRL (paridad)
+## Kingston FURY CTRL: efectos de RAM
 
-`FuryControllerService.exe` (.NET) inspeccionado con REA (`inspect-managed-members`): los
-efectos son clases `ddr5_*` (también para DDR4, como MSI): static, breath, dynamic_color,
-flame, rainbow 1-3, comet (+ rain, firework, racing), running (+ slide, cross, snake), aurora,
-starry_sky, count_down, ecg, electric_current y fury, por `SetKingstonFuryDDR5Style`. Control
-tiene los de MSI Center (estático, respiración, espectro, arcoíris, dinámico, cometa, llama,
-crepúsculo). **Pendiente**: los números de estilo y registros de los demás están como
-constantes en el IL; REA da metadatos y llamadas pero no el IL, y hace falta un decompilador
-(ILSpy) para sacarlos sin adivinar.
+`FuryControllerService.exe` (.NET) decompilado con ILSpy; las funciones nativas de
+`FuryCTRL.dll` (`SetKingstonFuryDDR5*`) con Ghidra. Los Beast **Refresh** (los de esta PC tras
+la actualización de FURY CTRL) van por la **API v2**, la misma familia "DDR5" que usa MSI
+Center también para DDR4. Cada cambio va entre `08=53` y `08=44`.
 
-## Razer Synapse (paridad)
+| Función de FuryCTRL.dll | Registro |
+|---|---|
+| CmdStart / CmdDone / CmdBypass | `08` = `53` / `44` / `42` |
+| Style | `09` |
+| MasterSlaveRole (índice del módulo) | `0B` |
+| Direction / IRDelay / Speed | `0C` / `0D` / `0E` |
+| Width / Hue | `10` / `11` |
+| ColorHoldTime / ColorChangeTime | `12-13` / `14-15` |
+| BreathModeParameter | `16-1D` |
+| HyperSpeed | `1E` |
+| Brightness / MaxMinBrightness | `20` / `21-22` |
+| BackgroundColor (en décimas si un canal pasa de 26) | `23-25` |
+| NumLED / NumDimm / IRTransConfig | `26` / `27` / `28` |
+| ColorOffset | `2D-2F` |
+| SelectColor (cantidad) / ColorIndex | `30` / `31 + 3i` |
+| LedIndex (color por LED) | `51 + 3i` |
 
-La configuración del Cobra en la caché de Synapse menciona `smartTracking`, `liftOffDistance`,
-`landingDistance` e `isAsymmetric` (distancia de despegue). Está compilada a bytecode de V8 y
-no hay protocolo documentado: **pendiente** de captura del tráfico USB con Synapse.
+Estilos (`09`) de las clases `ddr5_*_mode`, con los valores de fábrica de FURY CTRL:
+
+| Efecto | Estilo | Dirección | Retardo | Velocidad (rango) | LED |
+|---|---|---|---|---|---|
+| estático | 0 | | | | |
+| arcoíris 1 / 3 | 1 | 1 | 0 / 4 | 25 / 40 | |
+| ECG (latido) | 2 | 1 | 3 | 0 (0-10) | |
+| respiración | 3 | | | | |
+| dinámico | 4 | 1 | 0 | tiempos 300/1500 ms | |
+| recorrido / deslizar / cruz / serpiente | 5 | 1 / 2 / alterna / alterna | 0 / 3 / 0 / 12 | 21 / 8 / 8 / 40 | 12 / 4 / 3 / 12 |
+| cometa / lluvia / fuegos | 6 | 1 / 2 / 1 | 0 | 50 / 8 (8-28) / 33 (33-83), lluvia y fuegos + desfase por módulo {11,0,15,9} / {15,0,19,4} y rol 0 | 7 / 3 / 7 |
+| corriente eléctrica | 7 | 1 | 0 | 16 (5-18) | |
+| cuenta regresiva | 8 | 1 | 0 | 76 (20-76) | |
+| llama | 9 | 1 | 0 | 64 (40-64) | |
+| cielo estrellado (el "crepúsculo" de MSI) | 10 | 1 | 0 | 64 | |
+| Fury | 11 | 1 | 0 | 76 | |
+| aurora / carrera | 12 / 13 | solo API 5-6 / 3 (DDR5) | | | |
+| arcoíris 2 (onda) | 17 | 1 | 2 | 40 | |
+
+FURY CTRL convierte su porcentaje de velocidad con `min + (max − min) × (100 − %) / 100`.
+Probado en los dos módulos: cada efecto se relee en `09` y la velocidad en `0E`.
+
+## Razer Cobra: distancia de despegue (Synapse)
+
+La configuración del Cobra (`products/163/mw/main.*.js`, bajado de `apps.razer.com`) pide
+`calibrationInterfaces.smartPixartCalibrationEngine`, pero los logs de Synapse dicen que ese
+motor no está en la lista y usa `pixart3349CalibrationEngine` (chunk 5862,
+`pixart3349CalibrationEngineManager.*.js`):
+
+- Sensor de proximidad 4 (`Avago_Proximity_sensor`) de la clase de calibración **1**
+  (`SURFACE_CALIBRATION_NEW_CLASS_ID`).
+- `0B:03 [1, 4, 1]` activa el sensor; `0B:05` (10 bytes) `[1, 4, distancia]` la escribe.
+  Lectura: `0B:83 [1, 4]` → `[1, 4, activo]`, `0B:85 [1, 4]` → `[1, 4, distancia, …]`.
+- `liftOffRangeValue` de fábrica: 3. El firmware acepta cualquier número; Control ofrece 1-3.
+- Una vez activado, `0B:03 [1, 4, 0]` responde bien pero el sensor sigue activo hasta
+  reconectar el mouse.
+- Los comandos de la clase 0 (`0B:0B` "Lift Setting", motor smartPixart/orca5) dan Fallo en
+  este Cobra, en modo normal y driver.
+
+Synapse 4.0.896 no terminó de actualizarse en la prueba, así que la confirmación es el código
+de Synapse más la lectura del mouse.
 
 ## Despliegue
 

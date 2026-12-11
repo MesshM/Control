@@ -101,6 +101,9 @@ pub struct DeviceProfile {
     pub color2: Rgb,
     pub reactive_speed: i32,
     pub brightness: i32,
+    /// Distancia de despegue 1-3 (Synapse: 3). None: no se toca.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lift_off: Option<i32>,
     /// Clave: id de boton, con sufijo "h" para la capa Hypershift.
     pub buttons: BTreeMap<String, ButtonAction>,
 }
@@ -116,6 +119,7 @@ impl Default for DeviceProfile {
             color2: Rgb::parse("#F5E6C8"),
             reactive_speed: 2,
             brightness: 100,
+            lift_off: None,
             buttons: BTreeMap::new(),
         }
     }
@@ -220,6 +224,18 @@ pub enum RamEffect {
     Comet,
     Flame,
     Twilight,
+    // Los de Kingston FURY CTRL (API v2 de los Beast Refresh, ver PROTOCOLO.md).
+    Wave,
+    Ecg,
+    ElectricCurrent,
+    CountDown,
+    Fury,
+    Running,
+    Slide,
+    Cross,
+    Snake,
+    Rain,
+    Firework,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -236,6 +252,8 @@ pub struct RamProfile {
     /// Paleta propia (1-10 colores) para respiracion, dinamico y cometa por separado.
     pub palette: Vec<Rgb>,
     pub use_palette: bool,
+    /// Color de fondo (los LED apagados) en ECG, corriente, cuenta regresiva, Fury y recorridos.
+    pub background: Rgb,
 }
 
 impl Default for RamProfile {
@@ -249,6 +267,7 @@ impl Default for RamProfile {
             two_colors: false,
             palette: vec![Rgb::parse("#D7264F"), Rgb::parse("#F5E6C8"), Rgb::parse("#3D5AFE")],
             use_palette: false,
+            background: Rgb::new(16, 16, 16),
         }
     }
 }

@@ -153,6 +153,7 @@ fn mouse(args: &[String]) {
     p!("Modo: {:?} · sondeo {:?} Hz · DPI {:?}", m.device_mode().ok().flatten(), m.polling().ok().flatten(), m.dpi().ok().flatten());
     p!("Etapas: {:?}", m.dpi_stages().ok().flatten());
     p!("Botones: {:?}", m.button_ids().ok());
+    p!("Despegue (activo, distancia): {:?}", m.lift_off().ok().flatten());
     match args.first().map(|s| s.as_str()) {
         Some("dpi") => {
             let d: i32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(800);
@@ -161,6 +162,21 @@ fn mouse(args: &[String]) {
         Some("sondeo") => {
             let hz: i32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000);
             p!("set_polling({hz}) -> {:?} · ahora {:?}", m.set_polling(hz).ok(), m.polling().ok().flatten());
+        }
+        Some("crudo") => {
+            // crudo <clase> <id> <tamano> [bytes...] en hex
+            let h = |i: usize| args.get(i).and_then(|s| u8::from_str_radix(s, 16).ok()).unwrap_or(0);
+            let bytes: Vec<u8> = (4..args.len()).map(h).collect();
+            match m.raw(h(1), h(2), h(3), &bytes) {
+                Ok(r) => p!("{:02X}:{:02X} -> {:?} {:02X?}", h(1), h(2), r.status, r.args),
+                Err(_) => p!("error de E/S"),
+            }
+        }
+        Some("despegue") => {
+            let d: u8 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(3);
+            p!("antes: {:?}", m.lift_off().ok().flatten());
+            p!("set_lift_off({d}) -> {:?}", m.set_lift_off(d).ok());
+            p!("ahora: {:?}", m.lift_off().ok().flatten());
         }
         Some("luz") => {
             let c = crate::util::Rgb::parse(args.get(1).map(|s| s.as_str()).unwrap_or("#FF000F"));
@@ -187,8 +203,28 @@ fn ram(args: &[String]) {
     if let Some(color) = args.first() {
         let c = crate::util::Rgb::parse(color);
         let mut sp = crate::core::SyncPoint::new(None);
-        f.apply(&bus, crate::settings::RamEffect::Static, c, c, 100, 3, false, None, None, &mut sp);
-        p!("RAM: estático {} aplicado · perdido={}", c.hex(), f.lost);
+        let effect = match args.get(1).map(|s| s.as_str()) {
+            Some("ecg") => crate::settings::RamEffect::Ecg,
+            Some("corriente") => crate::settings::RamEffect::ElectricCurrent,
+            Some("cuenta") => crate::settings::RamEffect::CountDown,
+            Some("fury") => crate::settings::RamEffect::Fury,
+            Some("recorrido") => crate::settings::RamEffect::Running,
+            Some("deslizar") => crate::settings::RamEffect::Slide,
+            Some("cruz") => crate::settings::RamEffect::Cross,
+            Some("serpiente") => crate::settings::RamEffect::Snake,
+            Some("lluvia") => crate::settings::RamEffect::Rain,
+            Some("fuegos") => crate::settings::RamEffect::Firework,
+            Some("onda") => crate::settings::RamEffect::Wave,
+            _ => crate::settings::RamEffect::Static,
+        };
+        f.apply(&bus, effect, c, crate::util::Rgb::new(0, 80, 255), 100, 3, false, None, None, crate::util::Rgb::new(16, 16, 16), &mut sp);
+        // Relee el modo de cada modulo (registro 0x09) para confirmar que el controlador lo tomo.
+        for a in 0x58u8..=0x5F {
+            if let Some(w) = bus.read_word(a, 0x09) {
+                p!("0x{a:02X}: modo 0x{:02X} · velocidad 0x{:02X}", (w >> 8) as u8, bus.read_word(a, 0x0E).map(|v| (v >> 8) as u8).unwrap_or(0));
+            }
+        }
+        p!("RAM: {effect:?} {} aplicado · perdido={}", c.hex(), f.lost);
     }
 }
 

@@ -32,6 +32,7 @@ pub enum Status {
     NotSupported = 5,
 }
 
+#[derive(Debug)]
 pub struct Reply {
     pub status: Status,
     pub args: Vec<u8>,
@@ -235,6 +236,30 @@ impl Cobra {
         let v = (percent.clamp(0, 100) as f64 / 100.0 * 255.0).round() as u8;
         Ok(self.t.send(0x0F, 0x04, 3, &[PROFILE, LOGO, v])?.ok())
     }
+
+    /// Distancia de despegue, como Synapse para el Cobra (motor pixart3349CalibrationEngine,
+    /// chunk 5862): sensor de proximidad 4 de la clase de calibracion nueva (1). Activa el
+    /// sensor (`0B:03 [1, 4, 1]`) y escribe la distancia (`0B:05 [1, 4, d]`). Synapse usa 1-3
+    /// (3 de fabrica). Una vez activado, el firmware no lo apaga hasta reconectar el mouse.
+    pub fn set_lift_off(&self, distance: u8) -> Result<bool, Gone> {
+        if !self.t.send(0x0B, 0x03, 3, &[1, 4, 1])?.ok() {
+            return Ok(false);
+        }
+        Ok(self.t.send(0x0B, 0x05, 10, &[1, 4, distance])?.ok())
+    }
+
+    /// (sensor activo, distancia) de despegue.
+    pub fn lift_off(&self) -> Result<Option<(bool, u8)>, Gone> {
+        let st = self.t.send(0x0B, 0x83, 3, &[1, 4])?;
+        let cfg = self.t.send(0x0B, 0x85, 10, &[1, 4])?;
+        Ok(if st.ok() && cfg.ok() && st.args.len() >= 3 && cfg.args.len() >= 3 { Some((st.args[2] != 0, cfg.args[2])) } else { None })
+    }
+
+    /// Comando crudo (diagnostico).
+    pub fn raw(&self, class: u8, id: u8, size: u8, args: &[u8]) -> Result<Reply, Gone> {
+        self.t.send(class, id, size, args)
+    }
+
 
     /// Ids de boton que acepta el firmware (02:84). En el Cobra: 1 2 3 4 5 96 9 10.
     pub fn button_ids(&self) -> Result<Vec<u8>, Gone> {

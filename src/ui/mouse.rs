@@ -118,6 +118,13 @@ pub fn performance(c: &mut ControlApp, ui: &mut Ui) {
         }
         hint(ui, &p, "1000 Hz responde antes; 125 Hz gasta menos CPU.");
     });
+    card(ui, &p, "Distancia de despegue", |ui| {
+        if segmented(ui, &p, &mut d.lift_off, &[(None, "No tocar"), (Some(1), "1 (baja)"), (Some(2), "2"), (Some(3), "3 (Synapse)")]) {
+            changed = true;
+            released = true;
+        }
+        hint(ui, &p, "A qué altura deja de leer el sensor al levantar el mouse, como la Calibración de Synapse. Más baja: el cursor no se mueve al reacomodar el mouse. Una vez puesta, el mouse la conserva hasta desconectarlo.");
+    });
     card(ui, &p, "Mouse", |ui| {
         ui.label(format!("Firmware {}", ms.firmware));
         hint(ui, &p, "DPI, luz y botones quedan en la memoria del mouse: funcionan aunque Control no corra.");

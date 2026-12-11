@@ -34,7 +34,7 @@ const TOGETHER_EFFECTS: [(LightingEffect, &str); 5] = [
     (LightingEffect::Spectrum, "Espectro"),
 ];
 
-pub const RAM_EFFECTS: [(RamEffect, &str); 9] = [
+pub const RAM_EFFECTS: [(RamEffect, &str); 20] = [
     (RamEffect::Off, "Apagado"),
     (RamEffect::Static, "Estático"),
     (RamEffect::Breathing, "Respiración"),
@@ -43,7 +43,18 @@ pub const RAM_EFFECTS: [(RamEffect, &str); 9] = [
     (RamEffect::Dynamic, "Dinámico"),
     (RamEffect::Comet, "Cometa"),
     (RamEffect::Flame, "Llama"),
-    (RamEffect::Twilight, "Crepúsculo"),
+    (RamEffect::Twilight, "Crepúsculo (cielo estrellado)"),
+    (RamEffect::Wave, "Arcoíris en onda"),
+    (RamEffect::Ecg, "Latido (ECG)"),
+    (RamEffect::ElectricCurrent, "Corriente eléctrica"),
+    (RamEffect::CountDown, "Cuenta regresiva"),
+    (RamEffect::Fury, "Fury"),
+    (RamEffect::Running, "Recorrido"),
+    (RamEffect::Slide, "Deslizar"),
+    (RamEffect::Cross, "Cruz"),
+    (RamEffect::Snake, "Serpiente"),
+    (RamEffect::Rain, "Lluvia"),
+    (RamEffect::Firework, "Fuegos artificiales"),
 ];
 
 pub const GPU_EFFECTS: [(GpuEffect, &str); 6] = [
@@ -170,9 +181,9 @@ pub fn show(c: &mut ControlApp, ui: &mut Ui) {
                         changed_ram |= ui.selectable_value(&mut r.effect, e, l).changed();
                     }
                 });
-            let uses_colors = matches!(r.effect, RamEffect::Static | RamEffect::Breathing | RamEffect::Dynamic | RamEffect::Comet);
+            let uses_colors = !matches!(r.effect, RamEffect::Off | RamEffect::Spectrum | RamEffect::Rainbow | RamEffect::Wave | RamEffect::Flame | RamEffect::Twilight);
             if uses_colors {
-                let palette_ok = matches!(r.effect, RamEffect::Breathing | RamEffect::Dynamic | RamEffect::Comet);
+                let palette_ok = !matches!(r.effect, RamEffect::Static);
                 if palette_ok {
                     changed_ram |= ui.checkbox(&mut r.use_palette, "Usar paleta propia (hasta 10 colores)").changed();
                 }
@@ -199,7 +210,7 @@ pub fn show(c: &mut ControlApp, ui: &mut Ui) {
                 } else {
                     row(ui, "Color", |ui| {
                         changed_ram |= color(ui, &mut r.color1);
-                        if r.effect == RamEffect::Dynamic || r.effect == RamEffect::Breathing && r.two_colors {
+                        if matches!(r.effect, RamEffect::Dynamic | RamEffect::Running | RamEffect::Slide | RamEffect::Cross | RamEffect::Snake | RamEffect::Rain | RamEffect::Firework) || r.effect == RamEffect::Breathing && r.two_colors {
                             changed_ram |= color(ui, &mut r.color2);
                         }
                     });
@@ -207,6 +218,9 @@ pub fn show(c: &mut ControlApp, ui: &mut Ui) {
                         changed_ram |= ui.checkbox(&mut r.two_colors, "Alternar dos colores").changed();
                     }
                 }
+            }
+            if matches!(r.effect, RamEffect::Ecg | RamEffect::ElectricCurrent | RamEffect::CountDown | RamEffect::Fury | RamEffect::Running | RamEffect::Slide | RamEffect::Cross | RamEffect::Snake) {
+                row(ui, "Fondo", |ui| changed_ram |= color(ui, &mut r.background));
             }
             if !matches!(r.effect, RamEffect::Static | RamEffect::Off) {
                 row(ui, "Velocidad", |ui| changed_ram |= ui.add(egui::Slider::new(&mut r.speed, 1..=5)).drag_stopped());

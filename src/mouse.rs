@@ -77,6 +77,7 @@ impl MouseService {
         crate::util::spawn("mouse", move || {
             me.run(false, |m, p, _| {
                 m.set_polling(p.polling_rate)?;
+                apply_lift(m, p)?;
                 apply_dpi(m, p)
             }, None);
         });
@@ -195,8 +196,16 @@ fn apply_all(m: &Cobra, p: &DeviceProfile, sync: &mut SyncPoint) -> Result<(), G
     m.set_device_mode(0)?;
     m.set_polling(p.polling_rate)?;
     apply_dpi(m, p)?;
+    apply_lift(m, p)?;
     apply_lighting(m, p, sync)?;
     apply_buttons(m, p)
+}
+
+fn apply_lift(m: &Cobra, p: &DeviceProfile) -> Result<(), Gone> {
+    if let Some(d) = p.lift_off {
+        m.set_lift_off(d.clamp(1, 3) as u8)?;
+    }
+    Ok(())
 }
 
 fn apply_dpi(m: &Cobra, p: &DeviceProfile) -> Result<(), Gone> {
