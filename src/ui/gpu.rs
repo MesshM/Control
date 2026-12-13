@@ -17,6 +17,8 @@ pub struct State {
     fonts: Option<Vec<String>>,
     preview: Option<(MetricsProfile, egui::TextureHandle)>,
     drag_order: Option<usize>,
+    /// Nombre escrito para guardar el ajuste manual como perfil.
+    new_profile: String,
 }
 
 const PRESETS: [(&str, [(i32, i32); 5]); 3] = [
@@ -172,6 +174,7 @@ pub fn tuning(c: &mut ControlApp, ui: &mut Ui) {
         (s.gpu_tuning, s.gpu_tuning_origin)
     };
     let busy = c.gpu.busy.lock().unwrap().is_some();
+    oc_profiles(c, ui, busy);
     card(ui, &p, "Perfil", |ui| {
         let current = match t.current {
             GpuTuning::Unknown if t.at_factory => "De fábrica".to_string(),
@@ -184,6 +187,7 @@ pub fn tuning(c: &mut ControlApp, ui: &mut Ui) {
             ui.horizontal_wrapped(|ui| {
                 let mut pick = |ui: &mut Ui, t: GpuTuning, ok: bool, label: &str| {
                     if ok && ui.selectable_label(wanted == t, label).clicked() {
+                        app.shared.settings().gpu_oc_active = None;
                         let gpu = app.gpu.clone();
                         let lbl = if matches!(t, GpuTuning::AutoOverclock | GpuTuning::AutoUndervolt) { "El driver calcula el ajuste (hasta 2 min)" } else { "Aplicando el perfil" };
                         run_busy(c, lbl, move || gpu.set_tuning(t));
@@ -198,7 +202,7 @@ pub fn tuning(c: &mut ControlApp, ui: &mut Ui) {
             });
             if ui.button("Volver todo a fábrica").clicked() {
                 let gpu = app.gpu.clone();
-                run_busy(c, "Volviendo a fábrica", move || gpu.reset_factory());
+                run_busy(c, "Volviendo a fábrica", move || gpu.apply_oc_profile(None));
                 c.gpu.manual = None;
             }
         });
@@ -253,6 +257,11 @@ pub fn tuning(c: &mut ControlApp, ui: &mut Ui) {
                         let mut s = app.shared.settings();
                         s.gpu_manual = m.clone();
                         s.gpu_tuning_origin = GpuTuning::Unknown;
+                        // Sigue puesto el perfil solo si los valores son los suyos.
+                        let same = s.gpu_oc_active.as_ref().is_some_and(|n| s.gpu_oc_profiles.iter().any(|p| &p.name == n && p.manual == m));
+                        if !same {
+                            s.gpu_oc_active = None;
+                        }
                     }
                     let gpu = app.gpu.clone();
                     run_busy(c, "Aplicando el ajuste manual", move || gpu.set_tuning(GpuTuning::Manual));
@@ -266,6 +275,116 @@ pub fn tuning(c: &mut ControlApp, ui: &mut Ui) {
     });
     if changed {
         c.gpu.manual = Some(m);
+    }
+}
+
+/// Perfiles de overclock: ponerlos con un clic, guardar el ajuste manual como uno nuevo,
+/// actualizar o borrar. "Sin overclock" deja la grafica de fabrica.
+fn oc_profiles(c: &mut ControlApp, ui: &mut Ui, busy: bool) {
+    let p = c.pal;
+    let app = c.app;
+    let (profiles, active) = {
+        let s = app.shared.settings();
+        (s.gpu_oc_profiles.clone(), s.gpu_oc_active.clone())
+    };
+    let editing = c.gpu.manual.clone();
+    let mut apply: Option<Option<String>> = None;
+    let mut delete: Option<String> = None;
+    let mut update: Option<String> = None;
+    let mut save_new: Option<String> = None;
+    card(ui, &p, "Perfiles de overclock", |ui| {
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.selectable_label(active.is_none(), "Sin overclock").on_hover_text("La gráfica de fábrica (y así arranca)").clicked() && active.is_some() {
+                    apply = Some(None);
+                }
+                for pr in &profiles {
+                    let on = active.as_deref() == Some(pr.name.as_str());
+                    let r = ui.selectable_label(on, &pr.name).on_hover_text(describe(&pr.manual));
+                    if r.clicked() && !on {
+                        apply = Some(Some(pr.name.clone()));
+                    }
+                    r.context_menu(|ui| {
+                        if editing.is_some() && ui.button("Guardar aquí los valores del ajuste manual").clicked() {
+                            update = Some(pr.name.clone());
+                            ui.close();
+                        }
+                        if ui.button("Borrar perfil").clicked() {
+                            delete = Some(pr.name.clone());
+                            ui.close();
+                        }
+                    });
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut c.gpu.new_profile).hint_text("Nombre del perfil").desired_width(180.0));
+                let name = c.gpu.new_profile.trim().to_string();
+                let ok = !name.is_empty() && editing.is_some();
+                if ui.add_enabled(ok, egui::Button::new("Guardar el ajuste manual como perfil")).clicked() {
+                    save_new = Some(name);
+                }
+            });
+        });
+        hint(ui, &p, "El perfil puesto se reaplica al iniciar Control; con \"Sin overclock\" la gráfica arranca de fábrica. También se cambian desde el icono de la bandeja. Clic derecho en un perfil para actualizarlo o borrarlo.");
+    });
+
+    if let Some(name) = save_new.or(update) {
+        if let Some(m) = editing {
+            let mut s = app.shared.settings();
+            match s.gpu_oc_profiles.iter_mut().find(|p| p.name == name) {
+                Some(pr) => pr.manual = m,
+                None => s.gpu_oc_profiles.push(crate::settings::GpuOcProfile { name: name.clone(), manual: m }),
+            }
+            drop(s);
+            app.shared.save_soon();
+            c.gpu.new_profile.clear();
+            notify(&c.notice, format!("Perfil \"{name}\" guardado. Ponelo con un clic para aplicarlo."), false);
+        }
+    }
+    if let Some(name) = delete {
+        let mut s = app.shared.settings();
+        s.gpu_oc_profiles.retain(|p| p.name != name);
+        // Borrar el perfil puesto no cambia la grafica: queda como ajuste manual suelto.
+        if s.gpu_oc_active.as_deref() == Some(name.as_str()) {
+            s.gpu_oc_active = None;
+        }
+        drop(s);
+        app.shared.save_soon();
+    }
+    if let Some(target) = apply {
+        let gpu = app.gpu.clone();
+        let label = match &target {
+            Some(n) => format!("Poniendo el perfil {n}"),
+            None => "Quitando el overclock".to_string(),
+        };
+        run_busy(c, &label, move || gpu.apply_oc_profile(target.as_deref()));
+        c.gpu.manual = None;
+    }
+}
+
+/// Resumen de un perfil para el texto emergente.
+fn describe(m: &GpuManual) -> String {
+    let mut parts = Vec::new();
+    if let Some(v) = m.max_frequency {
+        parts.push(format!("Frecuencia {v:+} MHz"));
+    }
+    if let Some(v) = m.voltage {
+        parts.push(format!("Voltaje {v:+} mV"));
+    }
+    if let Some(v) = m.vram_max {
+        parts.push(format!("VRAM {v} MHz"));
+    }
+    if let Some(v) = m.memory_timing {
+        parts.push(format!("Tiempos {}", if v == 0 { "normales" } else { "rápidos" }));
+    }
+    if let Some(v) = m.power_limit {
+        parts.push(format!("Potencia {v:+} %"));
+    }
+    if parts.is_empty() {
+        "Valores de fábrica".into()
+    } else {
+        parts.join(" · ")
     }
 }
 

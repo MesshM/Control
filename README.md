@@ -25,7 +25,10 @@ Colmillo (C#/WPF, último código en la etiqueta `csharp-v0.7.0`).
 - **Gráfica**: curva de ventilador de 5 puntos arrastrable con cero RPM; perfiles del driver
   (Silencioso, Equilibrado, Rage), overclock y undervolt automáticos y **ajuste manual como
   Adrenalin** (frecuencia, voltaje, VRAM, tiempos de memoria, límite de potencia). Perfil y
-  curva propia conviven (el driver no lo permite directo: ver PROTOCOLO.md).
+  curva propia conviven (el driver no lo permite directo: ver PROTOCOLO.md). **Perfiles de
+  overclock** con nombre: se guardan desde el ajuste manual y se ponen o se quitan ("Sin
+  overclock", la gráfica de fábrica) con un clic en la página o desde el icono de la bandeja;
+  el puesto se reaplica al iniciar.
 - **Métricas**: FPS (actual, promedio, 1 % y 0,1 % bajo, mínimo, máximo, tiempo de cuadro y
   gráfico), gráfica, CPU (uso, reloj, temperatura, consumo, por núcleo) y RAM, **medidos como
   MSI Afterburner y RivaTuner** (ingeniería inversa de `RTHAL.dll` y `RTSSHooks64.dll`), en un

@@ -240,6 +240,35 @@ impl GpuService {
         }
     }
 
+    /// Pone un perfil de overclock guardado, o ninguno (None: la grafica a fabrica, que es lo
+    /// que se reaplica al iniciar). None si salio bien.
+    pub fn apply_oc_profile(&self, name: Option<&str>) -> Option<String> {
+        let Some(name) = name else {
+            let e = self.reset_factory();
+            self.shared.settings().gpu_oc_active = None;
+            self.shared.save_soon();
+            crate::log::device("Gráfica: sin overclock");
+            return e;
+        };
+        let manual = {
+            let s = self.shared.settings();
+            s.gpu_oc_profiles.iter().find(|p| p.name == name).map(|p| p.manual.clone())
+        };
+        let Some(mut m) = manual else {
+            return Some(format!("No existe el perfil \"{name}\"."));
+        };
+        // Los tiempos de memoria no tienen "de fabrica" en ADLX: sin valor, los normales.
+        m.memory_timing.get_or_insert(0);
+        {
+            let mut s = self.shared.settings();
+            s.gpu_manual = m;
+            s.gpu_tuning_origin = GpuTuning::Unknown;
+            s.gpu_oc_active = Some(name.to_string());
+        }
+        crate::log::device(format!("Gráfica: perfil de overclock \"{name}\""));
+        self.set_tuning(GpuTuning::Manual)
+    }
+
     /// Vuelve la grafica a fabrica (perfil, ajuste manual y ventiladores) y repone la curva propia.
     pub fn reset_factory(&self) -> Option<String> {
         {

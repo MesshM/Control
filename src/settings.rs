@@ -360,6 +360,15 @@ pub struct GpuManual {
     pub tdc_limit: Option<i32>,
 }
 
+/// Perfil de overclock con nombre: los valores del ajuste manual de la grafica. Se cambia
+/// de uno a otro (o a "sin overclock") desde la pagina Overclock o el icono de la bandeja.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct GpuOcProfile {
+    pub name: String,
+    pub manual: GpuManual,
+}
+
 // ---------- Metricas ----------
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -578,6 +587,11 @@ pub struct AppSettings {
     /// De donde salieron los valores de `gpu_manual` cuando `gpu_tuning` es Manual: el driver
     /// no deja combinar sus perfiles con una curva propia, asi que se copian sus valores.
     pub gpu_tuning_origin: GpuTuning,
+    /// Perfiles de overclock guardados.
+    pub gpu_oc_profiles: Vec<GpuOcProfile>,
+    /// Perfil de overclock puesto. None: ninguno (de fabrica, un perfil del driver o valores sueltos).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_oc_active: Option<String>,
     /// Detener al iniciar el servicio de Kingston FURY CTRL y Mystic Light, que pisan la luz.
     pub stop_lighting_conflicts: bool,
     /// Ritmo de la respiracion de la RAM en "todos juntos" (1 rapido ... 9 lento).
@@ -609,6 +623,8 @@ impl Default for AppSettings {
             gpu_tuning: GpuTuning::Unknown,
             gpu_manual: GpuManual::default(),
             gpu_tuning_origin: GpuTuning::Unknown,
+            gpu_oc_profiles: vec![],
+            gpu_oc_active: None,
             stop_lighting_conflicts: true,
             sync_breath_step: 9,
             lighting_together: true,
@@ -639,7 +655,10 @@ impl AppSettings {
         };
         match fs::read_to_string(&source) {
             Ok(text) => match serde_json::from_str::<AppSettings>(text.trim_start_matches('\u{feff}')) {
-                Ok(s) => s,
+                Ok(mut s) => {
+                    s.adopt_manual_as_profile();
+                    s
+                }
                 Err(e) => {
                     // Un archivo roto no puede impedir que la app arranque: se guarda aparte.
                     crate::log::error(format!("ajustes.json roto: {e}"));
@@ -650,6 +669,15 @@ impl AppSettings {
                 }
             },
             Err(_) => AppSettings::default(),
+        }
+    }
+
+    /// Antes de los perfiles: un ajuste manual propio se guarda como el perfil "Overclock"
+    /// (puesto), para poder apagarlo y volver a ponerlo.
+    pub fn adopt_manual_as_profile(&mut self) {
+        if self.gpu_oc_profiles.is_empty() && self.gpu_tuning == GpuTuning::Manual && self.gpu_manual != GpuManual::default() {
+            self.gpu_oc_profiles.push(GpuOcProfile { name: "Overclock".into(), manual: self.gpu_manual.clone() });
+            self.gpu_oc_active = Some("Overclock".into());
         }
     }
 
@@ -693,6 +721,26 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_tuning_becomes_overclock_profile() {
+        let json = r##"{"GpuTuning":"Manual","GpuManual":{"MaxFrequency":100,"Voltage":-80,"VramMax":2800,"MemoryTiming":1,"PowerLimit":10}}"##;
+        let mut s: AppSettings = serde_json::from_str(json).unwrap();
+        s.adopt_manual_as_profile();
+        assert_eq!(s.gpu_oc_profiles.len(), 1);
+        assert_eq!(s.gpu_oc_profiles[0].name, "Overclock");
+        assert_eq!(s.gpu_oc_profiles[0].manual.voltage, Some(-80));
+        assert_eq!(s.gpu_oc_active.as_deref(), Some("Overclock"));
+        // Una segunda carga no duplica.
+        s.adopt_manual_as_profile();
+        assert_eq!(s.gpu_oc_profiles.len(), 1);
+        // De fabrica no se crea nada.
+        let mut d = AppSettings::default();
+        d.adopt_manual_as_profile();
+        assert!(d.gpu_oc_profiles.is_empty() && d.gpu_oc_active.is_none());
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.gpu_oc_profiles, s.gpu_oc_profiles);
+    }
 
     #[test]
     fn reads_colmillo_format() {

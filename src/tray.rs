@@ -16,6 +16,8 @@ const TIMER_DEVICES: usize = 10;
 const MENU_SHOW: usize = 1;
 const MENU_OVERLAY: usize = 2;
 const MENU_QUIT: usize = 3;
+/// "Sin overclock"; los perfiles de overclock van a partir de MENU_OC + 1.
+const MENU_OC: usize = 100;
 
 static HWND_TRAY: AtomicIsize = AtomicIsize::new(0);
 static MSG_SHOW: AtomicU32 = AtomicU32::new(0);
@@ -82,6 +84,24 @@ pub fn set_tip(text: &str) {
     }
 }
 
+/// Globo del icono de la bandeja (notificacion de Windows).
+pub fn balloon(title: &str, text: &str) {
+    let h = HWND(HWND_TRAY.load(Ordering::SeqCst) as *mut _);
+    if h.0.is_null() {
+        return;
+    }
+    let mut nid = notify_data(h);
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    let t = crate::util::wide(&title.chars().take(60).collect::<String>());
+    nid.szInfoTitle[..t.len().min(63)].copy_from_slice(&t[..t.len().min(63)]);
+    let b = crate::util::wide(&text.chars().take(250).collect::<String>());
+    nid.szInfo[..b.len().min(255)].copy_from_slice(&b[..b.len().min(255)]);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
 pub fn remove() {
     let h = HWND(HWND_TRAY.load(Ordering::SeqCst) as *mut _);
     if h.0.is_null() {
@@ -102,6 +122,23 @@ fn menu(h: HWND) {
         let quit = crate::util::wide("Salir");
         let _ = AppendMenuW(m, MF_STRING, MENU_SHOW, PCWSTR(show.as_ptr()));
         let _ = AppendMenuW(m, MF_STRING, MENU_OVERLAY, PCWSTR(overlay.as_ptr()));
+        // Perfiles de overclock de la grafica, con una marca en el puesto.
+        let (profiles, active) = {
+            let s = app.shared.settings();
+            (s.gpu_oc_profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), s.gpu_oc_active.clone())
+        };
+        let mut texts: Vec<Vec<u16>> = Vec::new();
+        if let Ok(sub) = CreatePopupMenu() {
+            let checked = |on: bool| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
+            texts.push(crate::util::wide("Sin overclock"));
+            let _ = AppendMenuW(sub, checked(active.is_none()), MENU_OC, PCWSTR(texts.last().unwrap().as_ptr()));
+            for (i, name) in profiles.iter().enumerate() {
+                texts.push(crate::util::wide(name));
+                let _ = AppendMenuW(sub, checked(active.as_deref() == Some(name.as_str())), MENU_OC + 1 + i, PCWSTR(texts.last().unwrap().as_ptr()));
+            }
+            texts.push(crate::util::wide("Overclock de la gráfica"));
+            let _ = AppendMenuW(m, MF_POPUP, sub.0 as usize, PCWSTR(texts.last().unwrap().as_ptr()));
+        }
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(m, MF_STRING, MENU_QUIT, PCWSTR(quit.as_ptr()));
         let mut pt = POINT::default();
@@ -114,6 +151,17 @@ fn menu(h: HWND) {
             MENU_SHOW => app.show_window(),
             MENU_OVERLAY => crate::overlay::toggle(),
             MENU_QUIT => app.quit(),
+            n if (MENU_OC..=MENU_OC + profiles.len()).contains(&n) => {
+                let target = (n > MENU_OC).then(|| profiles[n - MENU_OC - 1].clone());
+                let gpu = app.gpu.clone();
+                crate::util::spawn("grafica-bandeja", move || {
+                    let what = target.clone().unwrap_or_else(|| "Sin overclock".into());
+                    match gpu.apply_oc_profile(target.as_deref()) {
+                        Some(e) => balloon("Control", &format!("{what}: {e}")),
+                        None => balloon("Control", &format!("Gráfica: {what}")),
+                    }
+                });
+            }
             _ => {}
         }
     }
